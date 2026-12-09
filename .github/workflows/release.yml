@@ -1,0 +1,132 @@
+name: Publish stable npm release
+
+# The first 0.0.1 release uses the separately authorized staged bootstrap.
+# Direct OIDC is only for later releases after exact npm trust is configured.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-stable-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org
+  NPM_CONFIG_AUDIT: 'false'
+  NPM_CONFIG_FUND: 'false'
+
+jobs:
+  build:
+    if: github.repository == 'Celestial-0/CStacked'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      filename: ${{ steps.freeze.outputs.filename }}
+      integrity: ${{ steps.freeze.outputs.integrity }}
+      sha256: ${{ steps.freeze.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+      - name: Validate stable event, immutable release, and approved commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          test "$(node --version)" = 'v24.23.0'
+          test "$(npm --version)" = '11.21.3'
+          test "$(bun --version)" = '1.4.5'
+          test -z "$(git status --porcelain)"
+          bun scripts/release.ts validate
+      - name: Install pinned development tools
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Validate source and deterministic tests
+        shell: bash
+        run: |
+          bun run check
+          bun run materialize
+          test -z "$(git status --porcelain)"
+      - name: Pack once, check inventory, and smoke-test exact archive
+        shell: bash
+        run: |
+          bun scripts/release.ts pack --out "$RUNNER_TEMP/cstacked-artifact"
+          bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"
+          test -z "$(git status --porcelain)"
+      - name: Freeze verified tarball and integrity
+        id: freeze
+        shell: bash
+        run: bun scripts/release.ts capture "$RUNNER_TEMP/cstacked-artifact"
+      - name: Upload only immutable publication inputs
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-release-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/cstacked-artifact/${{ steps.freeze.outputs.filename }}
+            ${{ runner.temp }}/cstacked-artifact/release-integrity.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: State external behavioral gate
+        shell: bash
+        run: |
+          echo 'EXTERNAL GATE: The maintainer must have reviewed passing private authentic matched-runtime trials and blind grading before creating this stable tag. CI did not run or pass that gate.' >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: build
+    if: github.repository == 'Celestial-0/CStacked'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/cstacked-publish
+      - name: Recheck release and publish exact prebuilt tarball through direct OIDC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_FILENAME: ${{ needs.build.outputs.filename }}
+          EXPECTED_INTEGRITY: ${{ needs.build.outputs.integrity }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+          # No NODE_AUTH_TOKEN, NPM_TOKEN, npm login, or persisted checkout credential.
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/cstacked-publish.npmrc
+        shell: bash
+        run: |
+          test "$(node --version)" = 'v24.23.0'
+          test "$(npm --version)" = '11.21.3'
+          test "$(bun --version)" = '1.4.5'
+          test -z "$(git status --porcelain)"
+          bun scripts/release.ts validate
+          bun scripts/release.ts handoff "$RUNNER_TEMP/cstacked-publish"
+          TARBALL="$RUNNER_TEMP/cstacked-publish/$EXPECTED_FILENAME"
+          npm publish "$TARBALL" --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org --tag=latest

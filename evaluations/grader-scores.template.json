@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "synthetic": false,
+  "pairDigest": "copy-from-private-key.json",
+  "catalogDigest": "copy-from-private-key.json",
+  "grader": {
+    "model": { "provider": "manual", "name": "human-grader", "version": "1" },
+    "runtime": { "name": "manual-scoring", "version": "1" },
+    "cost": { "currency": "USD", "amount": null, "status": "unknown" }
+  },
+  "ratings": []
+}

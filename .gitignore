@@ -1,0 +1,13 @@
+# Dependencies and local output
+node_modules/
+coverage/
+.scratch/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Operating system files
+.DS_Store
+Thumbs.db

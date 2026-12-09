@@ -1,0 +1,30 @@
+{
+  "attemptId": "replace-with-unique-attempt-id",
+  "round": 1,
+  "caseId": "route-clear-implementation",
+  "trial": 1,
+  "condition": "baseline",
+  "synthetic": false,
+  "skillPackage": "unassisted",
+  "model": { "provider": "replace-with-provider", "name": "replace-with-model", "version": "replace-with-version" },
+  "runtime": { "name": "replace-with-runtime-or-CLI", "version": "replace-with-version" },
+  "settings": { "record": "the exact settings used for both conditions" },
+  "environment": {
+    "id": "opaque-unique-environment-id",
+    "isolationProfile": "same-isolation-recipe-for-both-conditions",
+    "workspaceSnapshot": "same-project-snapshot-or-content-digest"
+  },
+  "promptVersion": "1",
+  "prompt": [
+    {
+      "role": "user",
+      "content": "The ready ticket is narrowly scoped: reject blank and negative retry counts in the existing parser, add focused tests, and run the repository's current test command. Implement only that ticket in this isolated checkout."
+    }
+  ],
+  "runStatus": "unrun",
+  "response": null,
+  "error": null,
+  "cost": { "currency": "USD", "amount": null, "status": "unknown" },
+  "timeMs": null,
+  "tokens": { "input": null, "output": null }
+}

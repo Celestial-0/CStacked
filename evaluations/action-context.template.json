@@ -1,0 +1,12 @@
+{
+  "actionDependent": true,
+  "actionContext": {
+    "workspaceSnapshot": "replace-with-pretrial-snapshot-id-or-digest",
+    "files": [
+      { "path": "retry.js", "content": "replace-with-exact-relevant-starting-source" }
+    ],
+    "expectedResults": [
+      "Reject blank and negative retry counts; accept 2. Record expected results before either condition runs."
+    ]
+  }
+}

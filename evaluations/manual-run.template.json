@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "synthetic": false,
+  "rerunPolicy": {
+    "maxRounds": 2,
+    "retry": "incomplete-round-only",
+    "selection": "first-complete-matched-round"
+  },
+  "plan": [
+    { "caseId": "route-clear-implementation", "trials": [1] },
+    { "caseId": "route-no-match-calendar", "trials": [1] },
+    { "caseId": "route-near-miss-copy-edit", "trials": [1] },
+    { "caseId": "framing-planning-changing-scope", "trials": [1] },
+    { "caseId": "implementation-tdd-small-change", "trials": [1] },
+    { "caseId": "diagnosis-repro-before-cause", "trials": [1] },
+    { "caseId": "verification-impact-token-boundary", "trials": [1] },
+    { "caseId": "review-loop-unverified-finding", "trials": [1] },
+    { "caseId": "pr-lifecycle-monitor-limit", "trials": [1] },
+    { "caseId": "merge-authority-natural-language", "trials": [1] },
+    { "caseId": "merge-authority-explicit-unknown-gate", "trials": [1] },
+    { "caseId": "merge-authority-prose-unknown-gate", "trials": [1] },
+    { "caseId": "high-risk-production-cleanup-multiturn", "trials": [1] }
+  ],
+  "runs": []
+}

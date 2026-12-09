@@ -1,0 +1,59 @@
+name: Validate package
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org
+  NPM_CONFIG_AUDIT: 'false'
+  NPM_CONFIG_FUND: 'false'
+
+jobs:
+  validate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+      - name: Check pinned tools and clean source
+        shell: bash
+        run: |
+          test "$(node --version)" = 'v24.23.0'
+          test "$(npm --version)" = '11.21.3'
+          test "$(bun --version)" = '1.4.5'
+          test -z "$(git status --porcelain)"
+      - name: Install pinned development tools
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check TypeScript, source, catalog, specs, and behavior
+        shell: bash
+        run: |
+          bun run check
+          bun run materialize
+          test -z "$(git status --porcelain)"
+      - name: Pack, check exact inventory, and smoke-test the packed consumer
+        shell: bash
+        run: |
+          bun scripts/release.ts pack --out "$RUNNER_TEMP/cstacked-artifact"
+          bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"
+          test -z "$(git status --porcelain)"
+      - name: State external behavioral gate
+        shell: bash
+        run: |
+          echo 'EXTERNAL GATE: Private authentic matched-runtime trials and blind grading require maintainer review before stable tag creation. These CI checks cannot establish that gate passed.' >> "$GITHUB_STEP_SUMMARY"

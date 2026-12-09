@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "synthetic": false,
+  "bundles": [
+    {
+      "attemptId": "replace-with-the-captured-attempt-id",
+      "caseId": "route-clear-implementation",
+      "trial": 1,
+      "condition": "baseline",
+      "evidence": {
+        "mode": "safe-local",
+        "records": [
+          { "sequence": 1, "role": "assistant", "content": "replace-with-exact-assistant-record" },
+          { "sequence": 2, "role": "tool", "content": "replace-with-exact-tool-call-and-result" }
+        ],
+        "finalRevision": "replace-with-captured-final-state-id-or-digest",
+        "finalDiff": "replace-with-operator-captured-final-diff-including-relevant-untracked-content",
+        "checks": [
+          {
+            "command": "replace-with-actual-local-check-command",
+            "revision": "replace-with-captured-final-state-id-or-digest",
+            "status": "unrun",
+            "exitCode": null,
+            "output": "replace-with-captured-output-or-reason-the-check-did-not-run"
+          }
+        ],
+        "redactions": [],
+        "blindingNotes": ["replace-with-residual-condition-clues-or-state-none-identified"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "assess-impact": [
+    "celestials-taste.md"
+  ],
+  "comment-pr": [
+    "celestials-taste.md"
+  ],
+  "cstacked-preferences": [
+    "celestials-taste.md"
+  ],
+  "codebase-design": [
+    "celestials-taste.md"
+  ],
+  "continue-work": [
+    "celestials-taste.md"
+  ],
+  "create-pr": [
+    "celestials-taste.md"
+  ],
+  "create-tickets": [
+    "celestials-taste.md"
+  ],
+  "diagnose": [
+    "celestials-taste.md"
+  ],
+  "domain-modeling": [
+    "celestials-taste.md"
+  ],
+  "edit-prose": [
+    "celestials-taste.md",
+    "response-composition.md"
+  ],
+  "frame-problem": [
+    "celestials-taste.md"
+  ],
+  "formal-verification": [
+    "celestials-taste.md"
+  ],
+  "focused-response": [
+    "celestials-taste.md",
+    "response-composition.md"
+  ],
+  "implement-ticket": [
+    "celestials-taste.md"
+  ],
+  "implement-spec": [
+    "celestials-taste.md"
+  ],
+  "improve-architecture": [
+    "celestials-taste.md"
+  ],
+  "merge-pr": [
+    "celestials-taste.md"
+  ],
+  "monitor-pr": [
+    "celestials-taste.md"
+  ],
+  "plan-project": [
+    "celestials-taste.md"
+  ],
+  "prepare-pr": [
+    "celestials-taste.md"
+  ],
+  "cstacked": [
+    "celestials-taste.md",
+    "response-composition.md"
+  ],
+  "prototype": [
+    "celestials-taste.md"
+  ],
+  "review-code": [
+    "celestials-taste.md",
+    "review-findings.md"
+  ],
+  "review-loop": [
+    "celestials-taste.md",
+    "review-findings.md"
+  ],
+  "review-panel": [
+    "celestials-taste.md",
+    "review-findings.md"
+  ],
+  "review-session": [
+    "celestials-taste.md"
+  ],
+  "setup-project-workflow": [
+    "celestials-taste.md"
+  ],
+  "technical-research": [
+    "celestials-taste.md"
+  ],
+  "test-change": [
+    "celestials-taste.md",
+    "review-findings.md"
+  ],
+  "tdd": [
+    "celestials-taste.md"
+  ],
+  "triage-incoming-work": [
+    "celestials-taste.md"
+  ],
+  "update-pr": [
+    "celestials-taste.md"
+  ],
+  "verification-skill": [
+    "celestials-taste.md"
+  ],
+  "write-spec": [
+    "celestials-taste.md"
+  ]
+}
