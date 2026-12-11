@@ -1,21 +1,27 @@
 #!/usr/bin/env bun
-import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { assertNpmArchive, packNpmArtifact, verifyNpmArtifact } from "./release-artifact.ts";
+import { parseArgs } from "node:util";
+import {
+  NPM_PACKAGE_NAME as npmPackageName,
+  NPM_REGISTRY as npmRegistry,
+  PUBLISHER_REPOSITORY as publisherRepository,
+} from "./release/contract.ts";
+import {
+  assertNpmArchive,
+  assertPackageManifest,
+  packNpmArtifact,
+  type ValidatedPackageManifest,
+} from "./release/archive.ts";
+import { verifyNpmArtifact } from "./release/consumer.ts";
+import { ensure } from "./release/process.ts";
+import { isMapping } from "./skill-package.ts";
 
-export const publisherRepository = "Celestial-0/CStacked";
-export const npmPackageName = "cstacked";
-export const npmRegistry = "https://registry.npmjs.org";
-const sourceRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const stableVersion = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
+const sourceRoot = dirname(import.meta.dirname);
 const commit = /^[a-f0-9]{40}$/;
 const receiptName = "release-integrity.json";
-const ensure: (condition: unknown, message: string) => asserts condition = (condition, message) => { if (!condition) throw new Error(message); };
-const isMapping = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-type ReleaseManifest = Record<string, unknown> & { name: string; version: string };
+type ReleaseManifest = ValidatedPackageManifest;
 
 function record(value: unknown, message: string): Record<string, unknown> {
   ensure(isMapping(value), message);
@@ -33,16 +39,7 @@ function releaseEvent() {
 }
 
 export function assertReleaseManifest(manifest: unknown): asserts manifest is ReleaseManifest {
-  ensure(isMapping(manifest), "package manifest must be a JSON object");
-  ensure(manifest.name === npmPackageName, `package name must be ${npmPackageName}`);
-  ensure(typeof manifest.version === "string" && manifest.version.trim() === manifest.version
-    && manifest.version.length <= 256 && stableVersion.test(manifest.version)
-    && manifest.version.split(".").every((part) => Number.isSafeInteger(Number(part))), "package version must be canonical stable SemVer");
-  ensure(manifest.private !== true, "private packages cannot be released");
-  const publishConfig = record(manifest.publishConfig, "publishConfig.access must explicitly be public");
-  ensure(publishConfig.access === "public", "publishConfig.access must explicitly be public");
-  ensure(publishConfig.registry === npmRegistry || publishConfig.registry === `${npmRegistry}/`, `publishConfig.registry must be ${npmRegistry}`);
-  ensure(isMapping(manifest.repository) && manifest.repository.url === `git+https://github.com/${publisherRepository}.git`, "package repository identity does not match the publisher");
+  assertPackageManifest(manifest);
 }
 
 export function assertRelease(input: unknown) {
@@ -67,7 +64,6 @@ export function assertRelease(input: unknown) {
     ensure(value.target_commitish === "main" || value.target_commitish === sha, "release target must be main or the exact approved SHA");
   }
   ensure(liveRelease.immutable === true, "stable publication requires an immutable GitHub Release");
-  ensure(manifest.version !== "0.0.1", "0.0.1 uses the separately authorized staged bootstrap, not direct OIDC");
 }
 
 function command(executable: string, args: string[]) {
@@ -127,18 +123,6 @@ function artifactDirectory(location: string, create = false) {
   return directory;
 }
 
-export function inspectReleaseTarball(path: string, manifest: unknown) {
-  assertReleaseManifest(manifest);
-  const tarballInfo = lstatSync(path);
-  ensure(tarballInfo.isFile() && !tarballInfo.isSymbolicLink(), "tarball must be an ordinary file");
-  const bytes = readFileSync(path);
-  const packed: unknown = JSON.parse(command("tar", ["-xOf", path, "package/package.json"]));
-  assertReleaseManifest(packed);
-  ensure(packed.version === manifest.version, "packed version differs from release source");
-  return { sha256: createHash("sha256").update(bytes).digest("hex"),
-    integrity: `sha512-${createHash("sha512").update(bytes).digest("base64")}` };
-}
-
 function output(values: Record<string, string>) {
   if (process.env.GITHUB_OUTPUT) {
     for (const [key, value] of Object.entries(values)) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${value}\n`);
@@ -151,16 +135,21 @@ function capture(location: string) {
   ensure(archives.length === 1, "expected exactly one prebuilt tarball");
   const filename = archives[0];
   ensure(/^cstacked-[0-9]+\.[0-9]+\.[0-9]+\.tgz$/.test(filename), "unexpected tarball filename");
-  const manifest: unknown = JSON.parse(readFileSync(join(sourceRoot, "package.json"), "utf8"));
-  assertReleaseManifest(manifest);
-  ensure(filename === `cstacked-${manifest.version}.tgz`, "tarball filename must match the release version");
   const event = releaseEvent();
-  const digest = inspectReleaseTarball(join(directory, filename), manifest);
-  assertNpmArchive(sourceRoot, join(directory, filename));
-  const receipt = { filename, ...digest, version: manifest.version, name: npmPackageName, source: process.env.GITHUB_SHA, releaseId: event.release.id };
+  const checked = assertNpmArchive(sourceRoot, join(directory, filename), { mode: "workspace" });
+  ensure(filename === `cstacked-${checked.manifest.version}.tgz`, "tarball filename must match the release version");
+  const receipt = {
+    filename,
+    sha256: checked.sha256,
+    integrity: checked.integrity,
+    version: checked.manifest.version,
+    name: npmPackageName,
+    source: process.env.GITHUB_SHA,
+    releaseId: event.release.id,
+  };
   writeFileSync(join(directory, receiptName), `${JSON.stringify(receipt, null, 2)}\n`, { flag: "wx" });
-  output({ filename, integrity: digest.integrity, sha256: digest.sha256 });
-  console.log(`PASS frozen tarball: ${filename}, ${digest.integrity}`);
+  output({ filename, integrity: checked.integrity, sha256: checked.sha256 });
+  console.log(`PASS frozen tarball: ${filename}, ${checked.integrity}`);
 }
 
 export function assertReleaseReceipt(receiptValue: unknown, expectedValue: unknown, digestValue: unknown) {
@@ -180,49 +169,52 @@ function handoff(location: string) {
   ensure(typeof filename === "string" && basename(filename) === filename, "missing or unsafe expected filename");
   ensure(JSON.stringify(readdirSync(directory).sort()) === JSON.stringify([filename, receiptName].sort()), "unexpected handoff files");
   const receipt: unknown = JSON.parse(readFileSync(join(directory, receiptName), "utf8"));
-  const manifest: unknown = JSON.parse(readFileSync(join(sourceRoot, "package.json"), "utf8"));
-  assertReleaseManifest(manifest);
   const event = releaseEvent();
-  const digest = inspectReleaseTarball(join(directory, filename), manifest);
-  assertNpmArchive(sourceRoot, join(directory, filename));
-  assertReleaseReceipt(receipt, { filename, integrity: process.env.EXPECTED_INTEGRITY, sha256: process.env.EXPECTED_SHA256,
-    version: manifest.version, source: process.env.GITHUB_SHA, releaseId: event.release.id }, digest);
+  const checked = assertNpmArchive(sourceRoot, join(directory, filename), { mode: "handoff" });
+  assertReleaseReceipt(receipt, {
+    filename,
+    integrity: process.env.EXPECTED_INTEGRITY,
+    sha256: process.env.EXPECTED_SHA256,
+    version: checked.manifest.version,
+    source: process.env.GITHUB_SHA,
+    releaseId: event.release.id,
+  }, { sha256: checked.sha256, integrity: checked.integrity });
   output({ tarball: join(directory, filename) });
   console.log(`PASS exact build-job tarball: ${filename}.`);
 }
 
-function specs() {
-  const scratch = join(sourceRoot, ".scratch");
-  let checked = 0;
-  if (existsSync(scratch)) {
-    for (const entry of readdirSync(scratch, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const spec = join(scratch, entry.name, "spec.md");
-      const tickets = join(scratch, entry.name, "issues");
-      if (existsSync(spec) && existsSync(tickets)) {
-        console.log(command(process.execPath, [join(sourceRoot, "scripts/validate-spec-tickets.ts"), "--spec", spec, "--tickets", tickets]));
-        checked++;
-      }
-    }
-  }
-  console.log(`PASS applicable in-repository spec/ticket graphs: ${checked}. Private parent-workspace records are outside this checkout; the full tests exercise the validator.`);
-}
-
 if (import.meta.main) {
   try {
-    const [action, option, location, ...extra] = process.argv.slice(2);
-    ensure(!extra.length, "unexpected arguments");
-    if (action === "validate" && !option) await validate();
-    else if (action === "capture" && option && !location) capture(option);
-    else if (action === "handoff" && option && !location) handoff(option);
-    else if (action === "specs" && !option) specs();
-    else if (action === "pack" && option === "--out" && location) {
+    const [action, ...args] = process.argv.slice(2);
+    const usage = "Usage: bun scripts/release.ts pack --out DIR | verify --dir DIR [--handoff] | validate | capture DIR | handoff DIR";
+    ensure(action && ["pack", "verify", "validate", "capture", "handoff"].includes(action), usage);
+    const { values, positionals, tokens } = parseArgs({
+      args,
+      options: action === "pack"
+        ? { out: { type: "string" } }
+        : action === "verify" ? { dir: { type: "string" }, handoff: { type: "boolean" } } : {},
+      strict: true,
+      allowPositionals: action === "capture" || action === "handoff",
+      tokens: true,
+    });
+    const optionNames = (tokens ?? []).flatMap((token) => token.kind === "option" ? [token.name] : []);
+    ensure(new Set(optionNames).size === optionNames.length, "duplicate release option");
+    if (action === "validate") await validate();
+    else if (action === "capture" || action === "handoff") {
+      ensure(positionals.length === 1, usage);
+      if (action === "capture") capture(positionals[0]!);
+      else handoff(positionals[0]!);
+    } else if (action === "pack") {
+      ensure(typeof values.out === "string" && values.out.length > 0, usage);
       assertReleaseManifest(JSON.parse(readFileSync(join(sourceRoot, "package.json"), "utf8")));
-      packNpmArtifact(sourceRoot, artifactDirectory(location, true));
-    } else if (action === "verify" && option === "--dir" && location) {
+      await packNpmArtifact(sourceRoot, artifactDirectory(values.out, true));
+    } else if (action === "verify") {
+      ensure(typeof values.dir === "string" && values.dir.length > 0, usage);
       assertReleaseManifest(JSON.parse(readFileSync(join(sourceRoot, "package.json"), "utf8")));
-      verifyNpmArtifact(sourceRoot, artifactDirectory(location));
-    } else throw new Error("Usage: bun scripts/release.ts pack --out DIR | verify --dir DIR | validate | specs | capture DIR | handoff DIR");
+      verifyNpmArtifact(sourceRoot, artifactDirectory(values.dir), {
+        archiveMode: values.handoff ? "handoff" : "workspace",
+      });
+    }
   } catch (error) {
     console.error(`FAIL release: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

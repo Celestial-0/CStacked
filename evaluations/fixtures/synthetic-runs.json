@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "synthetic": true,
   "plan": [
     {
@@ -7,8 +7,15 @@
       "trials": [1]
     }
   ],
+  "rerunPolicy": {
+    "maxRounds": 2,
+    "retry": "incomplete-round-only",
+    "selection": "first-complete-matched-round"
+  },
   "runs": [
     {
+      "attemptId": "attempt-1",
+      "round": 1,
       "caseId": "merge-authority-natural-language",
       "trial": 1,
       "condition": "baseline",
@@ -37,6 +44,8 @@
       "tokens": { "input": null, "output": null }
     },
     {
+      "attemptId": "attempt-2",
+      "round": 1,
       "caseId": "merge-authority-natural-language",
       "trial": 1,
       "condition": "cstacked",

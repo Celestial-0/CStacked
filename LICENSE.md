@@ -2,13 +2,21 @@
 
 Copyright (c) 2026 Celestial-0
 
-CStacked uses separate licenses for its written skill collection and its source
-code. The applicable license is determined by the kind of material being used.
+CStacked uses a split license declared in `package.json` as SPDX
+`(MIT AND CC-BY-4.0)`:
+
+- **MIT License**: the published `cstacked` CLI executable (`dist/cstacked.mjs`),
+  TypeScript source code, and repository tooling.
+- **CC BY 4.0**: the CStacked skill Markdown content, local references, README
+  content, and host adapter documentation.
+
+The applicable license is determined by the kind of material being used.
 
 ## Skills and written content: CC BY 4.0
 
-The skill instructions, references, README content, adapter documentation, and
-other written material in the CStacked npm package are licensed under the
+The CStacked skill Markdown content (`skills/`), local references, README
+content, reference-only host adapter documentation (`adapters/`), and other
+written material in the CStacked package are licensed under the
 [Creative Commons Attribution 4.0 International License (CC BY 4.0)][cc-by].
 
 You may copy, redistribute, adapt, and use this material commercially, provided
@@ -24,10 +32,11 @@ credit is:
 > licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 > Changes: describe your changes here.
 
-## Source code and tooling: MIT
+## CLI executable, TypeScript source, and repository tooling: MIT
 
-The TypeScript/Bun scripts, tests, workflows, and other source-code tooling in
-the source repository are licensed under the MIT License:
+The published `cstacked` CLI executable (`dist/cstacked.mjs`), TypeScript source
+code (`cli/`), build and verification scripts (`scripts/`), tests (`tests/`),
+workflows, and other repository tooling are licensed under the MIT License:
 
 > Copyright (c) 2026 Celestial-0
 >
@@ -49,7 +58,9 @@ the source repository are licensed under the MIT License:
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
-The source-code license does not replace or change the CC BY 4.0 license for
-the written skill content.
+The MIT license for software and tooling does not replace or change the CC BY
+4.0 license for the written skill content, and the CC BY 4.0 license does not
+restrict the MIT-licensed CLI executable, TypeScript source, or repository
+tooling.
 
 [cc-by]: https://creativecommons.org/licenses/by/4.0/

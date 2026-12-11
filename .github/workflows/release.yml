@@ -1,7 +1,5 @@
 name: Publish stable npm release
 
-# The first 0.0.1 release uses the separately authorized staged bootstrap.
-# Direct OIDC is only for later releases after exact npm trust is configured.
 on:
   release:
     types: [published]
@@ -39,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.23.0'
+          node-version: '26.15.0'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
@@ -48,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          test "$(node --version)" = 'v24.23.0'
+          test "$(node --version)" = 'v26.15.0'
           test "$(npm --version)" = '11.21.3'
           test "$(bun --version)" = '1.4.5'
           test -z "$(git status --porcelain)"
@@ -65,6 +63,16 @@ jobs:
         shell: bash
         run: |
           bun scripts/release.ts pack --out "$RUNNER_TEMP/cstacked-artifact"
+          bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+      - name: Verify packed consumer and offline skills parity under the Node 24.24.0 minimum floor
+        shell: bash
+        run: |
+          test "$(node --version)" = 'v24.24.0'
+          test "$(npm --version)" = '11.21.3'
           bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"
           test -z "$(git status --porcelain)"
       - name: Freeze verified tarball and integrity
@@ -103,7 +111,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.23.0'
+          node-version: '26.15.0'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
@@ -122,7 +130,7 @@ jobs:
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/cstacked-publish.npmrc
         shell: bash
         run: |
-          test "$(node --version)" = 'v24.23.0'
+          test "$(node --version)" = 'v26.15.0'
           test "$(npm --version)" = '11.21.3'
           test "$(bun --version)" = '1.4.5'
           test -z "$(git status --porcelain)"

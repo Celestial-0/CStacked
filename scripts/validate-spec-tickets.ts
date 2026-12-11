@@ -2,6 +2,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 
 const requiredSections = [
   "Goal",
@@ -70,49 +71,43 @@ function headings(markdown: string) {
 }
 
 function parseArguments(args: string[]): GraphOptions | undefined {
-  const options: Record<string, string> = {};
-  const sections: string[] = [];
-  const seen = new Set<string>();
-  for (let index = 0; index < args.length;) {
-    const name = args[index];
-    const value = args[index + 1];
-    if (!["--spec", "--tickets", "--section", "--id-pattern", "--ticket-filename-pattern", "--blocker-label"].includes(name)
-      || !value || value.startsWith("--")) {
-      return undefined;
-    }
-    if (name === "--section") {
-      sections.push(value);
-    } else {
-      if (seen.has(name)) return undefined;
-      seen.add(name);
-      options[name] = value;
-    }
-    index += 2;
-  }
-  if (!options["--spec"] || !options["--tickets"]) return undefined;
-  const idPatternSource = options["--id-pattern"] ?? defaultIdPattern;
-  const filenamePatternSource = options["--ticket-filename-pattern"] ?? defaultFilenamePattern;
-  const blockerLabel = (options["--blocker-label"] ?? defaultBlockerLabel).trim();
-  if (!blockerLabel || /[:\r\n]/.test(blockerLabel) || !filenamePatternSource.includes("(?<id>")) return undefined;
   try {
+    const { values, tokens } = parseArgs({
+      args, strict: true, allowPositionals: false, tokens: true,
+      options: {
+        spec: { type: "string" },
+        tickets: { type: "string" },
+        section: { type: "string", multiple: true },
+        "id-pattern": { type: "string" },
+        "ticket-filename-pattern": { type: "string" },
+        "blocker-label": { type: "string" },
+      },
+    });
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (token.kind !== "option" || !token.value || token.value.startsWith("--")
+        || (token.name !== "section" && seen.has(token.name))) return undefined;
+      seen.add(token.name);
+    }
+    if (!values.spec || !values.tickets) return undefined;
+    const idPatternSource = values["id-pattern"] ?? defaultIdPattern;
+    const filenamePatternSource = values["ticket-filename-pattern"] ?? defaultFilenamePattern;
+    const blockerLabel = (values["blocker-label"] ?? defaultBlockerLabel).trim();
+    if (!blockerLabel || /[:\r\n]/.test(blockerLabel) || !filenamePatternSource.includes("(?<id>")) return undefined;
     return {
-      spec: options["--spec"],
-      tickets: options["--tickets"],
-      sections: sections.length ? sections : requiredSections,
+      spec: values.spec,
+      tickets: values.tickets,
+      sections: values.section ?? requiredSections,
       idPattern: new RegExp(`^(?:${idPatternSource})$`),
       idPatternSource,
       filenamePattern: new RegExp(`^(?:${filenamePatternSource})$`),
       blockerLabel,
-      blockerPrefix: new RegExp(`^\\s*${escapeRegExp(blockerLabel)}(?=\\s|:|$)`, "i"),
-      blockerLine: new RegExp(`^\\s*${escapeRegExp(blockerLabel)}\\s*:\\s*(.*?)\\s*$`, "i"),
+      blockerPrefix: new RegExp(`^\\s*${RegExp.escape(blockerLabel)}(?=\\s|:|$)`, "i"),
+      blockerLine: new RegExp(`^\\s*${RegExp.escape(blockerLabel)}\\s*:\\s*(.*?)\\s*$`, "i"),
     };
   } catch {
     return undefined;
   }
-}
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function validate({ spec: specPath, tickets: ticketsPath, sections, idPattern, idPatternSource, filenamePattern, blockerLabel, blockerPrefix, blockerLine }: GraphOptions) {

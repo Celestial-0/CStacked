@@ -20,37 +20,52 @@ env:
 
 jobs:
   validate:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-2025]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.23.0'
+          node-version: '26.15.0'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
       - name: Check pinned tools and clean source
         shell: bash
         run: |
-          test "$(node --version)" = 'v24.23.0'
-          test "$(npm --version)" = '11.21.3'
-          test "$(bun --version)" = '1.4.5'
+          test "$(node --version | tr -d '\r')" = 'v26.15.0'
+          test "$(npm --version | tr -d '\r')" = '11.21.3'
+          test "$(bun --version | tr -d '\r')" = '1.4.5'
           test -z "$(git status --porcelain)"
       - name: Install pinned development tools
+        shell: bash
         run: bun install --frozen-lockfile --ignore-scripts
-      - name: Check TypeScript, source, catalog, specs, and behavior
+      - name: Check TypeScript, source, catalog, and behavior
         shell: bash
         run: |
           bun run check
           bun run materialize
           test -z "$(git status --porcelain)"
-      - name: Pack, check exact inventory, and smoke-test the packed consumer
+      - name: Pack, check exact inventory, and verify packed consumer on CI Node, Bun, and offline skills parity
         shell: bash
         run: |
           bun scripts/release.ts pack --out "$RUNNER_TEMP/cstacked-artifact"
+          bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"
+          test -z "$(git status --porcelain)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+      - name: Verify packed consumer and offline skills parity under the Node 24.24.0 minimum floor
+        shell: bash
+        run: |
+          test "$(node --version | tr -d '\r')" = 'v24.24.0'
+          test "$(npm --version | tr -d '\r')" = '11.21.3'
           bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"
           test -z "$(git status --porcelain)"
       - name: State external behavioral gate

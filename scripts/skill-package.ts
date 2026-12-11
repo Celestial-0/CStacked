@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { isSkillId, parseSkillEntrypointPath } from "./skill-layout.ts";
+import { parseArgs } from "node:util";
+import { discoverSkillCollection, isSkillId, walkOrdinaryTree } from "../cli/core/inventory/index.ts";
 
 type Skill = { id: string; sourceRoot: string; entrypoint: string };
 type Inspection = { errors: string[]; skills: Skill[]; files: Set<string>; directories: Set<string>; validRoot: boolean };
@@ -12,10 +12,20 @@ type MarkdownLink = { offset: number; target?: string; missingLabel?: string };
 type Output = Pick<Console, "log" | "error">;
 
 const standardFields = new Set(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
-const isMapping = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+export const isMapping = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 const isValidSkillId = isSkillId;
-const defaultPackageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const defaultPackageRoot = dirname(import.meta.dirname);
 const usage = "Usage: bun scripts/skill-package.ts <check|materialize> [package-root]";
+
+function resolveSkillSourceRoot(filePath: string, knownRoots: ReadonlyMap<string, unknown>): string | undefined {
+  const parts = filePath.split("/");
+  if (parts[0] !== "skills") return undefined;
+  const nestedRoot = parts.length > 3 ? `${parts[0]}/${parts[1]}/${parts[2]}` : undefined;
+  if (nestedRoot && knownRoots.has(nestedRoot)) return nestedRoot;
+  const directRoot = parts.length > 2 ? `${parts[0]}/${parts[1]}` : undefined;
+  return directRoot && knownRoots.has(directRoot) ? directRoot : undefined;
+}
 
 function markdownLinks(text: string) {
   let fence: string | undefined;
@@ -67,10 +77,7 @@ function checkSkillReferences(packageRoot: string, packageFiles: Set<string>, sk
   const filesBySkillRoot = new Map<string, string[]>(skillIds.map(({ sourceRoot }) => [sourceRoot, []]));
   for (const file of packageFiles) {
     if (!file.toLowerCase().endsWith(".md")) continue;
-    const parts = file.split("/");
-    const nestedRoot = parts.length > 3 && parts[0] === "skills" ? `${parts[0]}/${parts[1]}/${parts[2]}` : undefined;
-    const directRoot = parts.length > 2 && parts[0] === "skills" ? `${parts[0]}/${parts[1]}` : undefined;
-    const sourceRoot = nestedRoot && filesBySkillRoot.has(nestedRoot) ? nestedRoot : directRoot;
+    const sourceRoot = resolveSkillSourceRoot(file, filesBySkillRoot);
     if (sourceRoot) filesBySkillRoot.get(sourceRoot)?.push(file);
   }
   for (const { sourceRoot: skillRoot } of skillIds) {
@@ -119,11 +126,8 @@ function validateSharedReferences(packageRoot: string, inspection: Inspection): 
     .map(([id, names]) => [id, new Set<unknown>(Array.isArray(names) ? names : [])]));
   const skillsBySourceRoot = new Map(skills.map((skill) => [skill.sourceRoot, skill]));
   for (const path of files) {
-    if (!path.startsWith("skills/")) continue;
-    const parts = path.split("/");
-    const nestedRoot = parts.length > 3 ? `${parts[0]}/${parts[1]}/${parts[2]}` : undefined;
-    const directRoot = parts.length > 2 ? `${parts[0]}/${parts[1]}` : undefined;
-    const skill = (nestedRoot ? skillsBySourceRoot.get(nestedRoot) : undefined) ?? (directRoot ? skillsBySourceRoot.get(directRoot) : undefined);
+    const sourceRoot = resolveSkillSourceRoot(path, skillsBySourceRoot);
+    const skill = sourceRoot ? skillsBySourceRoot.get(sourceRoot) : undefined;
     if (!skill) continue;
     const prefix = `${skill.sourceRoot}/references/`;
     if (!path.startsWith(prefix) || !files.has(`references/${path.slice(prefix.length)}`)) continue;
@@ -172,137 +176,112 @@ function validateSharedReferences(packageRoot: string, inspection: Inspection): 
   return referenceCopies;
 }
 
+const skippedRootEntries = new Set([".git", "node_modules"]);
+
+function validateSkillFrontmatter(packageRoot: string, skill: Skill, report: Report): void {
+  const file = skill.entrypoint;
+  const id = skill.id;
+  const text = readFileSync(resolve(packageRoot, file), "utf8");
+  const frontmatterMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  let frontmatterData: unknown;
+  try {
+    if (!frontmatterMatch) throw new Error();
+    frontmatterData = Bun.YAML.parse(frontmatterMatch[1]);
+    if (!isMapping(frontmatterData)) throw new Error();
+  } catch {
+    report(file, "frontmatter must be a YAML mapping between --- delimiters");
+    return;
+  }
+  if (!isMapping(frontmatterData)) return;
+  for (const field of ["name", "description"]) {
+    if (typeof frontmatterData[field] !== "string" || !frontmatterData[field].trim()) report(file, `${field} must be a non-empty string`);
+  }
+  if (typeof frontmatterData.name === "string") {
+    if (!isValidSkillId(frontmatterData.name)) report(file, "name must use 1–64 lowercase ASCII letters, digits, and single separating hyphens");
+    if (frontmatterData.name !== id) report(file, `name must match directory "${id}"`);
+  }
+  if (typeof frontmatterData.description === "string" && [...frontmatterData.description].length > 1024) {
+    report(file, "description must be 1–1024 characters");
+  }
+  for (const field of ["license", "compatibility", "allowed-tools"]) {
+    if (Object.hasOwn(frontmatterData, field) && typeof frontmatterData[field] !== "string") report(file, `${field} must be a string`);
+  }
+  if (typeof frontmatterData.compatibility === "string" && [...frontmatterData.compatibility].length > 500) {
+    report(file, "compatibility must be at most 500 characters");
+  }
+  if (Object.hasOwn(frontmatterData, "metadata") && (!isMapping(frontmatterData.metadata)
+    || Object.values(frontmatterData.metadata).some((value) => typeof value !== "string"))) {
+    report(file, "metadata must be a string-to-string mapping");
+  }
+  for (const field of Object.keys(frontmatterData)) {
+    if (!standardFields.has(field)) report(file, `unsupported frontmatter field "${field}"; use an optional adapter`);
+  }
+}
+
 function inspectSkillPackage(packageRoot: string): Inspection {
   const errors: string[] = [];
-  const files = new Set<string>();
-  const directories = new Set<string>();
   const report: Report = (path, message) => { errors.push(`${path}: ${message}`); };
-  let packageRootInfo;
-  try { packageRootInfo = lstatSync(packageRoot); } catch { /* Report one actionable root error below. */ }
-  if (!packageRootInfo?.isDirectory() || packageRootInfo.isSymbolicLink()) {
+  const walked = walkOrdinaryTree(packageRoot, { skipNames: skippedRootEntries });
+  if (!walked.validRoot) {
     report(".", "package root must be an existing directory, not a link");
-    return { errors, skills: [], files, directories, validRoot: false };
+    return { errors, skills: [], files: new Set(), directories: new Set(), validRoot: false };
   }
 
-  function walk(path = "") {
-    const entries = readdirSync(resolve(packageRoot, path), { withFileTypes: true })
-      .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-    for (const entry of entries) {
-      if (entry.name === ".git" || entry.name === "node_modules") continue;
-      const local = path ? `${path}/${entry.name}` : entry.name;
-      if (entry.isSymbolicLink()) {
-        report(local, "links are not portable package files; materialize ordinary files");
-      } else if (entry.isDirectory()) {
-        directories.add(local);
-        walk(local);
-      } else if (entry.isFile()) {
-        files.add(local);
-        if (entry.name.toLowerCase() === "skill.md" && !parseSkillEntrypointPath(local)) {
-          report(local, "invalid skill path; expected skills/<skill-id>/SKILL.md or skills/<category>/<skill-id>/SKILL.md (case-sensitive)");
-        }
-      } else {
-        report(local, "only ordinary files and directories are supported");
-      }
-    }
+  for (const issue of walked.issues) {
+    report(issue.path, issue.message);
   }
-  walk();
 
-  const skills: Skill[] = [];
-  for (const path of files) {
-    if (/^skills\/[^/]+$/.test(path)) report(path, "invalid skill path; expected a skill directory");
-  }
-  const skillDirectories = [...directories].filter((path) => path.startsWith("skills/") && path.split("/").length <= 3);
-  const directDirectories = skillDirectories.filter((path) => path.split("/").length === 2);
-  const addSkill = (sourceRoot: string, id: string, file: string) => {
-    if (!isValidSkillId(id)) {
-      report(sourceRoot, "invalid skill path; use a 1–64 character lowercase, single-hyphen skill ID");
-      return;
-    }
-    if (skills.some((skill) => skill.id === id)) {
-      report(file, `duplicate skill ID "${id}"; source IDs must be unique`);
-      return;
-    }
-    skills.push({ id, sourceRoot, entrypoint: file });
-    const text = readFileSync(resolve(packageRoot, file), "utf8");
-    const frontmatterMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-    let frontmatterData: unknown;
-    try {
-      if (!frontmatterMatch) throw new Error();
-      frontmatterData = Bun.YAML.parse(frontmatterMatch[1]);
-      if (!isMapping(frontmatterData)) throw new Error();
-    } catch {
-      report(file, "frontmatter must be a YAML mapping between --- delimiters");
-      return;
-    }
-    if (!isMapping(frontmatterData)) return;
-    for (const field of ["name", "description"]) {
-      if (typeof frontmatterData[field] !== "string" || !frontmatterData[field].trim()) report(file, `${field} must be a non-empty string`);
-    }
-    if (typeof frontmatterData.name === "string") {
-      if (!isValidSkillId(frontmatterData.name)) report(file, "name must use 1–64 lowercase ASCII letters, digits, and single separating hyphens");
-      if (frontmatterData.name !== id) report(file, `name must match directory "${id}"`);
-    }
-    if (typeof frontmatterData.description === "string" && [...frontmatterData.description].length > 1024) {
-      report(file, "description must be 1–1024 characters");
-    }
-    for (const field of ["license", "compatibility", "allowed-tools"]) {
-      if (Object.hasOwn(frontmatterData, field) && typeof frontmatterData[field] !== "string") report(file, `${field} must be a string`);
-    }
-    if (typeof frontmatterData.compatibility === "string" && [...frontmatterData.compatibility].length > 500) {
-      report(file, "compatibility must be at most 500 characters");
-    }
-    if (Object.hasOwn(frontmatterData, "metadata") && (!isMapping(frontmatterData.metadata)
-      || Object.values(frontmatterData.metadata).some((value) => typeof value !== "string"))) {
-      report(file, "metadata must be a string-to-string mapping");
-    }
-    for (const field of Object.keys(frontmatterData)) {
-      if (!standardFields.has(field)) report(file, `unsupported frontmatter field "${field}"; use an optional adapter`);
-    }
-  };
-  for (const path of directDirectories) {
-    const directFile = `${path}/SKILL.md`;
-    const childDirectories = skillDirectories.filter((candidate) => candidate.startsWith(`${path}/`) && candidate.split("/").length === 3);
-    const childSkillDirectories = childDirectories.filter((child) => files.has(`${child}/SKILL.md`));
-    if (files.has(directFile)) {
-      if (childSkillDirectories.length) {
-        report(directFile, "ambiguous parent skill; category directories cannot also be skill directories");
-      }
-      addSkill(path, path.slice("skills/".length), directFile);
-      continue;
-    }
-    if (!childSkillDirectories.length) {
-      report(directFile, "missing skill entrypoint (case-sensitive)");
-      continue;
-    }
-    for (const child of childDirectories) {
-      const file = `${child}/SKILL.md`;
-      if (!files.has(file)) {
-        report(file, "missing skill entrypoint (case-sensitive)");
-        continue;
-      }
-      addSkill(child, child.split("/")[2], file);
+  const files = new Set(walked.files);
+  const directories = new Set(walked.directories);
+
+  for (const local of walked.files) {
+    if (local.startsWith("skills/")) continue;
+    const filename = local.slice(local.lastIndexOf("/") + 1);
+    if (filename.toLowerCase() === "skill.md") {
+      report(local, "invalid skill path; expected skills/<skill-id>/SKILL.md or skills/<category>/<skill-id>/SKILL.md (case-sensitive)");
     }
   }
-  for (const path of files) {
-    if (path.startsWith("skills/") && path.split("/").length > 2 && path.endsWith("/SKILL.md") && !parseSkillEntrypointPath(path)) {
-      report(path, "invalid skill path; expected skills/<skill-id>/SKILL.md or skills/<category>/<skill-id>/SKILL.md (case-sensitive)");
-    }
+
+  const collection = discoverSkillCollection(packageRoot);
+  for (const issue of collection.issues) {
+    report(issue.path, issue.message);
   }
-  if (!skills.length) report("skills", "at least one skill directory is required");
+
+  const skills: Skill[] = collection.skills.map(({ id, sourceRoot, entrypoint }) => ({ id, sourceRoot, entrypoint }));
+  for (const skill of skills) {
+    validateSkillFrontmatter(packageRoot, skill, report);
+  }
+
   return { errors, skills, files, directories, validRoot: true };
 }
 
+function parseArguments(args: string[]) {
+  try {
+    const { values, positionals, tokens } = parseArgs({
+      args, strict: true, allowPositionals: true, tokens: true,
+      options: { help: { type: "boolean" } },
+    });
+    if (values.help && args.length === 1) return "help";
+    const [action, location, ...extra] = positionals;
+    if (values.help || (action !== "check" && action !== "materialize") || extra.length
+      || location?.startsWith("-") || tokens.some((token) => token.kind === "option-terminator")) return undefined;
+    return { action, packageRoot: resolve(location ?? defaultPackageRoot) };
+  } catch {
+    return undefined;
+  }
+}
+
 export function runSkillPackage(args: string[], output: Output = console): number {
-  const [action, location, ...extra] = args;
-  if (action === "--help" && !location) {
+  const options = parseArguments(args);
+  if (options === "help") {
     output.log(usage);
     return 0;
   }
-  if ((action !== "check" && action !== "materialize") || extra.length || location?.startsWith("-")) {
+  if (!options) {
     output.error(usage);
     return 2;
   }
-  const packageRoot = resolve(location ?? defaultPackageRoot);
+  const { action, packageRoot } = options;
   const inspection = inspectSkillPackage(packageRoot);
   const referenceCopies = inspection.validRoot ? validateSharedReferences(packageRoot, inspection) : [];
   // Validate the complete proposed filesystem, including canonical bytes that

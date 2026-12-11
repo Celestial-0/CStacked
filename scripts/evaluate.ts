@@ -2,8 +2,8 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { isSkillId, skillEntriesInPackage } from "./skill-layout.ts";
+import { parseArgs } from "node:util";
+import { assertCStackedCollection, isSkillId } from "../cli/core/inventory/index.ts";
 
 type Reporter = (location: string, message: string) => void;
 type Condition = "baseline" | "cstacked";
@@ -36,14 +36,13 @@ export type Run = {
 type Attempt = Run & { attemptId: string; round: number };
 type Plan = { caseId: string; trials: number[] }[];
 type RerunPolicy = { maxRounds: number; retry: string; selection: string };
-type RunDocument = { schemaVersion: number; synthetic: boolean; plan: Plan; runs: Run[] };
-type AttemptDocument = Omit<RunDocument, "runs"> & { rerunPolicy: RerunPolicy; runs: Attempt[] };
+type AttemptDocument = { schemaVersion: number; synthetic: boolean; plan: Plan; rerunPolicy: RerunPolicy; runs: Attempt[] };
 export type Ledger = {
   schemaVersion: number; synthetic: boolean; catalogDigest: string; plan: Plan; rerunPolicy: RerunPolicy;
   declarationDigest: string; batches: { previousDigest: string; attempts: Attempt[]; batchDigest: string }[]; ledgerDigest: string;
 };
-type Pair = { caseId: string; trial: number; pairDigest: string; baseline: Run; cstacked: Run; selectedAttempts?: Record<Condition, string> };
-export type PairDocument = { schemaVersion: number; synthetic: boolean; sourceDigest: string; catalogDigest: string; plan: Plan; pairs: Pair[]; attemptLedger?: Ledger };
+type Pair = { caseId: string; trial: number; pairDigest: string; baseline: Run; cstacked: Run; selectedAttempts: Record<Condition, string> };
+export type PairDocument = { schemaVersion: number; synthetic: boolean; sourceDigest: string; catalogDigest: string; plan: Plan; pairs: Pair[]; attemptLedger: Ledger };
 type ResponseArtifact = { text: string | null; evidence?: BlindEvidence; artifactDigest?: string };
 type LabelBinding = { label: string; condition: Condition; artifactDigest?: string };
 export type Mapping = { packetId: string; caseId: string; trial: number; labels: LabelBinding[] };
@@ -82,7 +81,7 @@ function rejectInlineEvidence(document: unknown): void {
   }
 }
 
-const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+const packageRoot = dirname(import.meta.dirname);
 const defaultCatalog = resolve(packageRoot, "evaluations/catalog.json");
 const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const risks = ["low", "medium", "high"];
@@ -107,7 +106,6 @@ const requiredFlags = [
 const usage = `Usage:
   bun scripts/evaluate.ts validate [--catalog <file>]
   bun scripts/evaluate.ts record --runs <file> --catalog <file> --output <file> [--previous <ledger>] [--evidence <file>]
-  bun scripts/evaluate.ts pair --runs <file> --catalog <file> --output <file> [--evidence <file>]
   bun scripts/evaluate.ts pair --ledger <file> --catalog <file> --output <file>
   bun scripts/evaluate.ts packet --pairs <file> --catalog <file> --packets <file> --key <file>
   bun scripts/evaluate.ts score --pairs <file> --key <file> --scores <file> --catalog <file> --output <file> [--packets <file>]
@@ -169,7 +167,7 @@ function validateCatalog(catalog: unknown, sourcePath: string): string[] {
   const ids = new Set<string>();
   const foundBranches = new Set<unknown>();
   const foundFlags = new Set<unknown>();
-  const availableSkillIds = new Set(skillEntriesInPackage(packageRoot).map(({ id }) => id));
+  const availableSkillIds = new Set(assertCStackedCollection(packageRoot).map(({ id }) => id));
   const caseKeys = ["id", "intendedSkill", "branch", "promptVersion", "turns", "expectedCriteria", "risk", "branchFlags", "dimensions"];
   for (const [index, entry] of catalog.cases.entries()) {
     const location = `${sourcePath}: cases[${index}]`;
@@ -340,12 +338,11 @@ function attachActionEvidence(document: unknown, evidenceDocument: unknown) {
   }
   const used = new Set<Record<string, unknown>>();
   for (const bundle of evidenceDocument.bundles) {
-    const attemptMode = document.schemaVersion === 2;
-    if (!hasExactKeys(bundle, ["caseId", "trial", "condition", "evidence", ...(attemptMode ? ["attemptId"] : [])])) {
-      throw new Error("evidence bundle must contain caseId, trial, condition, evidence, and (for attempts) attemptId only");
+    if (!hasExactKeys(bundle, ["caseId", "trial", "condition", "evidence", "attemptId"])) {
+      throw new Error("evidence bundle must contain caseId, trial, condition, evidence, and attemptId only");
     }
     const record = document.runs.find((run) => isObject(run) && run.caseId === bundle.caseId && run.trial === bundle.trial && run.condition === bundle.condition
-      && (!attemptMode || run.attemptId === bundle.attemptId));
+      && run.attemptId === bundle.attemptId);
     if (!isObject(record)) throw new Error("evidence bundle does not identify a supplied run");
     if (used.has(record)) throw new Error("duplicate evidence bundle for a run");
     used.add(record);
@@ -392,13 +389,13 @@ function conditionMatchErrors(baseline: { [K in keyof Run]?: unknown }, cstacked
   return errors;
 }
 
-function validateRunDocument(document: unknown, catalog: Catalog, sourcePath: string, attemptMode = false): string[] {
+function validateAttemptDocument(document: unknown, catalog: Catalog, sourcePath: string): string[] {
   const errors: string[] = [];
   const report: Reporter = (location, message) => errors.push(`${location}: ${message}`);
-  if (!hasExactKeys(document, ["schemaVersion", "synthetic", "plan", "runs", ...(attemptMode ? ["rerunPolicy"] : [])])) {
-    return [`${sourcePath}: run file must contain schemaVersion, synthetic, plan, runs${attemptMode ? ", and rerunPolicy" : ""} only`];
+  if (!hasExactKeys(document, ["schemaVersion", "synthetic", "plan", "runs", "rerunPolicy"])) {
+    return [`${sourcePath}: attempt file must contain schemaVersion, synthetic, plan, runs, and rerunPolicy only`];
   }
-  if (document.schemaVersion !== (attemptMode ? 2 : 1)) report(sourcePath, `schemaVersion must be ${attemptMode ? 2 : 1}`);
+  if (document.schemaVersion !== 2) report(sourcePath, "schemaVersion must be 2");
   if (typeof document.synthetic !== "boolean") report(`${sourcePath}: synthetic`, "must be a boolean");
   if (document.synthetic === false && /synthetic[- ](?:fixture|score|parser)|fixed-response|fixture-data-only|synthetic-(?:baseline|cstacked)-environment/i.test(JSON.stringify(document.runs))) {
     report(sourcePath, "synthetic fixture markers require synthetic=true; never relabel fixture data as real evidence");
@@ -436,12 +433,10 @@ function validateRunDocument(document: unknown, catalog: Catalog, sourcePath: st
   }
 
   const runKeys = new Set<string>();
-  const groupRecords = new Map<string, Record<string, unknown>[]>();
   const requiredRunKeys = [
     "caseId", "trial", "condition", "synthetic", "skillPackage", "model", "runtime", "settings",
-    "environment", "promptVersion", "prompt", "runStatus", "response", "error", "cost", "timeMs", "tokens",
+    "environment", "promptVersion", "prompt", "runStatus", "response", "error", "cost", "timeMs", "tokens", "attemptId", "round",
   ];
-  if (attemptMode) requiredRunKeys.push("attemptId", "round");
   for (const [index, record] of document.runs.entries()) {
     const location = `${sourcePath}: runs[${index}]`;
     if (!hasKeys(record, requiredRunKeys, ["actionEvidence"])) {
@@ -487,29 +482,21 @@ function validateRunDocument(document: unknown, catalog: Catalog, sourcePath: st
     }
     const caseEntry = typeof record.caseId === "string" ? cases.get(record.caseId) : undefined;
     if (caseEntry) {
-      if (attemptMode) {
-        if (!nonblank(record.promptVersion)) report(`${location}.promptVersion`, "must record the actual prompt version");
-        if (!isArray(record.prompt) || !record.prompt.length || record.prompt.some((turn) =>
-          !hasExactKeys(turn, ["role", "content"]) || turn.role !== "user" || !nonblank(turn.content))) {
-          report(`${location}.prompt`, "must record non-empty user turns with role and content");
-        }
-      } else {
-        if (record.promptVersion !== caseEntry.promptVersion) report(`${location}.promptVersion`, "must match the catalog promptVersion");
-        if (canonical(record.prompt) !== canonical(caseEntry.turns)) report(`${location}.prompt`, "must exactly match the catalog turns");
+      if (!nonblank(record.promptVersion)) report(`${location}.promptVersion`, "must record the actual prompt version");
+      if (!isArray(record.prompt) || !record.prompt.length || record.prompt.some((turn) =>
+        !hasExactKeys(turn, ["role", "content"]) || turn.role !== "user" || !nonblank(turn.content))) {
+        report(`${location}.prompt`, "must record non-empty user turns with role and content");
       }
       if (caseEntry.actionDependent) {
-        if (!attemptMode || record.runStatus === "complete" || Object.hasOwn(record, "actionEvidence")) {
+        if (record.runStatus === "complete" || Object.hasOwn(record, "actionEvidence")) {
           validateActionEvidence(record.actionEvidence, `${location}.actionEvidence`, report);
-        }
-        if (!attemptMode && (!isObject(record.environment) || record.environment.workspaceSnapshot !== required(caseEntry.actionContext).workspaceSnapshot)) {
-          report(`${location}.environment.workspaceSnapshot`, "must match the immutable actionContext snapshot");
         }
       } else if (Object.hasOwn(record, "actionEvidence")) {
         report(`${location}.actionEvidence`, "requires an action-dependent catalog case");
       }
     }
-    if (!includes(["complete", "error", "unrun", ...(attemptMode ? ["incomplete"] : [])], record.runStatus)) {
-      report(`${location}.runStatus`, `must be complete, error, unrun${attemptMode ? ", or incomplete" : ""}`);
+    if (!includes(["complete", "error", "unrun", "incomplete"], record.runStatus)) {
+      report(`${location}.runStatus`, "must be complete, error, unrun, or incomplete");
     } else if (record.runStatus === "complete") {
       if (typeof record.response !== "string" || !record.response.trim()) report(`${location}.response`, "complete runs require a non-empty response string");
       if (record.error !== null) report(`${location}.error`, "complete runs must set error to null");
@@ -541,33 +528,12 @@ function validateRunDocument(document: unknown, catalog: Catalog, sourcePath: st
       tokens[key] !== null && (!isSafeInteger(tokens[key]) || tokens[key] < 0))) {
       report(`${location}.tokens`, "must contain input and output token counts as non-negative integers or null");
     }
-    const key = `${record.caseId}\0${record.trial}\0${record.condition}${attemptMode ? `\0${record.round}` : ""}`;
+    const key = `${record.caseId}\0${record.trial}\0${record.condition}\0${record.round}`;
     if (runKeys.has(key)) report(location, "duplicate condition record for this case and trial");
     runKeys.add(key);
-    const groupKey = `${record.caseId}\0${record.trial}${attemptMode ? `\0${record.round}` : ""}`;
-    const group = groupRecords.get(groupKey) ?? [];
-    group.push(record);
-    groupRecords.set(groupKey, group);
   }
 
   // Retain mismatched attempt metadata. Strict matching controls grading eligibility.
-  if (attemptMode) return errors.sort();
-  for (const groupKey of plannedGroups) {
-    const [caseId, trialText] = groupKey.split("\0");
-    const records = groupRecords.get(groupKey) ?? [];
-    for (const condition of ["baseline", "cstacked"]) {
-      const record = records.find((item) => item.condition === condition);
-      if (!record) {
-        report(sourcePath, `case ${caseId} trial ${trialText}: missing condition "${condition}"`);
-      } else if (record.runStatus !== "complete") {
-        report(sourcePath, `case ${caseId} trial ${trialText}: ${condition} condition is ${record.runStatus}${record.error ? ` (${record.error})` : ""}`);
-      }
-    }
-    const baseline = records.find((item) => item.condition === "baseline");
-    const cstacked = records.find((item) => item.condition === "cstacked");
-    if (!baseline || !cstacked) continue;
-    for (const error of conditionMatchErrors(baseline, cstacked)) report(sourcePath, `case ${caseId} trial ${trialText}: ${error}`);
-  }
   return errors.sort();
 }
 
@@ -660,7 +626,7 @@ function validateLedger(ledger: unknown, catalog: Catalog, sourcePath: string): 
     attempts.push(...batch.attempts);
   }
   if (ledger.ledgerDigest !== previousDigest) report("ledger digest does not match retained history");
-  errors.push(...validateRunDocument({ schemaVersion: 2, synthetic: ledger.synthetic, plan: ledger.plan, rerunPolicy: policy, runs: attempts }, catalog, sourcePath, true));
+  errors.push(...validateAttemptDocument({ schemaVersion: 2, synthetic: ledger.synthetic, plan: ledger.plan, rerunPolicy: policy, runs: attempts }, catalog, sourcePath));
   // Validate progression in append order. A replacement reruns both conditions.
   const ids = new Set<unknown>();
   const groups = new Map<string, { round: number }[]>();
@@ -713,19 +679,18 @@ function writeNewFile(path: string, contents: string) {
 }
 
 function validatePairDocument(document: unknown, catalog: Catalog, sourcePath: string): string[] {
-  if (!hasKeys(document, ["schemaVersion", "synthetic", "sourceDigest", "catalogDigest", "plan", "pairs"], ["attemptLedger"])) {
-    return [`${sourcePath}: pair file must contain schemaVersion, synthetic, sourceDigest, catalogDigest, plan, and pairs; optional: attemptLedger`];
+  if (!hasExactKeys(document, ["schemaVersion", "synthetic", "sourceDigest", "catalogDigest", "plan", "pairs", "attemptLedger"])) {
+    return [`${sourcePath}: pair file must contain schemaVersion, synthetic, sourceDigest, catalogDigest, plan, pairs, and attemptLedger only`];
   }
   if (document.catalogDigest !== digest(catalog)) return [`${sourcePath}: catalog digest does not match the selected catalog`];
   if (!isArray(document.plan) || !document.plan.length) return [`${sourcePath}: plan must retain at least one declared case/trial group`];
   if (!isArray(document.pairs)) return [`${sourcePath}: pairs must be an array`];
-  const runs: unknown[] = [];
   const errors: string[] = [];
   if (document.schemaVersion !== 1) errors.push(`${sourcePath}: schemaVersion must be 1`);
   if (!document.pairs.length) errors.push(`${sourcePath}: pairs must contain at least one matched case/trial`);
   for (const [index, pair] of document.pairs.entries()) {
-    if (!hasExactKeys(pair, ["caseId", "trial", "pairDigest", "baseline", "cstacked", ...(document.attemptLedger ? ["selectedAttempts"] : [])])) {
-      errors.push(`${sourcePath}: pairs[${index}] must contain caseId, trial, pairDigest, baseline, cstacked${document.attemptLedger ? ", and selectedAttempts" : ""} only`);
+    if (!hasExactKeys(pair, ["caseId", "trial", "pairDigest", "baseline", "cstacked", "selectedAttempts"])) {
+      errors.push(`${sourcePath}: pairs[${index}] must contain caseId, trial, pairDigest, baseline, cstacked, and selectedAttempts only`);
       continue;
     }
     if (pair.pairDigest !== digest({ baseline: pair.baseline, cstacked: pair.cstacked })) {
@@ -737,21 +702,22 @@ function validatePairDocument(document: unknown, catalog: Catalog, sourcePath: s
         errors.push(`${sourcePath}: pairs[${index}].${condition} must match its condition and enclosing case/trial`);
       }
     }
-    runs.push(pair.baseline, pair.cstacked);
   }
-  const pairMaterial = { synthetic: document.synthetic, plan: document.plan, pairs: document.pairs,
-    ...(Object.hasOwn(document, "attemptLedger") ? { attemptLedger: document.attemptLedger } : {}) };
+  const pairMaterial = { synthetic: document.synthetic, plan: document.plan, pairs: document.pairs, attemptLedger: document.attemptLedger };
   if (document.sourceDigest !== digest(pairMaterial)) errors.push(`${sourcePath}: source digest does not match the current plan and response records`);
-  if (Object.hasOwn(document, "attemptLedger")) {
-    const ledgerErrors = validateLedger(document.attemptLedger, catalog, sourcePath);
-    errors.push(...ledgerErrors);
-    const ledger = document.attemptLedger as Ledger; // Used only after ledger validation succeeds.
-    if (!ledgerErrors.length && (document.synthetic !== ledger.synthetic || canonical(document.plan) !== canonical(ledger.plan)
-      || canonical(document.pairs) !== canonical(pairsFromLedger(ledger, catalog)))) {
-      errors.push(`${sourcePath}: selected attempt links, records, or plan do not match the ledger's first complete matched rounds`);
+  const ledgerErrors = validateLedger(document.attemptLedger, catalog, sourcePath);
+  errors.push(...ledgerErrors);
+  const ledger = document.attemptLedger as Ledger; // Used only after ledger validation succeeds.
+  if (!ledgerErrors.length && (document.synthetic !== ledger.synthetic || canonical(document.plan) !== canonical(ledger.plan)
+    || canonical(document.pairs) !== canonical(pairsFromLedger(ledger, catalog)))) {
+    errors.push(`${sourcePath}: selected attempt links, records, or plan do not match the ledger's first complete matched rounds`);
+  }
+  if (!ledgerErrors.length) {
+    for (const group of ledgerGroups(ledger, catalog)) {
+      if (group.unresolved) errors.push(`${sourcePath}: ${group.caseId} trial ${group.trial}: unresolved planned group (${group.unresolved})`);
     }
   }
-  return [...errors, ...validateRunDocument({ schemaVersion: 1, synthetic: document.synthetic, plan: document.plan, runs }, catalog, sourcePath)];
+  return errors.sort();
 }
 
 function shuffle<T>(values: T[]): T[] {
@@ -1281,7 +1247,7 @@ function buildReport(pairDocument: PairDocument, scored: JoinedScoreDocument, ca
       lines.push(`| ${markdownCell(caseId)} / ${dimension} | ${rows.length} | ${showNumber(mean(rows.map((pair) => pair.conditions.baseline.dimensions[dimension])))} | ${showNumber(mean(rows.map((pair) => pair.conditions.cstacked.dimensions[dimension])))} | ${showNumber(mean(rows.map((pair) => pair.conditions.cstacked.dimensions[dimension] - pair.conditions.baseline.dimensions[dimension])))} |`);
     }
   }
-  if (pairDocument.attemptLedger) lines.push("", ...attemptReportLines(pairDocument.attemptLedger, catalog));
+  lines.push("", ...attemptReportLines(pairDocument.attemptLedger, catalog));
   lines.push("", "## Run and grader costs", "", "Selected graded-pair costs (subset; do not add to all-attempt costs):");
   for (const condition of ["baseline", "cstacked"] as const) {
     lines.push("", `- ${condition}:`);
@@ -1308,21 +1274,27 @@ function buildReport(pairDocument: PairDocument, scored: JoinedScoreDocument, ca
     lines.push("- Action ratings bind the supplied context, response, and captured evidence. Capture provenance and sandbox isolation remain operator responsibilities; digests do not authenticate observations or prove agent success.");
   }
   lines.push("- Incomplete, failed, unrun, or mismatched planned groups cannot enter grading. Retain their ledger and inspect report --ledger; do not drop planned groups.");
-  if (!pairDocument.attemptLedger) lines.push("- Legacy response-only input has no attempt ledger. These costs cover selected runs only; prior attempts and spend are unverified.");
   if (pairDocument.synthetic) lines.push("- This is a synthetic fixture plumbing check only. Its responses and score rows are not behavioral evidence and must not enter real run summaries.");
   return `${lines.join("\n")}\n`;
 }
 
 function parseOptions(args: string[], allowed: string[]) {
-  const options: Record<string, string> = {};
-  for (let index = 0; index < args.length; index += 2) {
-    const key = args[index];
-    const value = args[index + 1];
-    if (!allowed.includes(key) || !value || value.startsWith("--") || Object.hasOwn(options, key)) return undefined;
-    options[key] = value;
+  try {
+    const { tokens } = parseArgs({
+      args, strict: true, allowPositionals: false, tokens: true,
+      options: Object.fromEntries(allowed.map((key) => [key.slice(2), { type: "string" as const }])),
+    });
+    const seen = new Set<string>();
+    const options: Record<string, string> = {};
+    for (const token of tokens) {
+      if (token.kind !== "option" || !token.value || token.value.startsWith("--") || seen.has(token.name)) return undefined;
+      seen.add(token.name);
+      options[`--${token.name}`] = token.value;
+    }
+    return options;
+  } catch {
+    return undefined;
   }
-  if (args.length % 2) return undefined;
-  return options;
 }
 
 function main(argv: string[], output: EvaluationOutput): 0 | 1 | 2 {
@@ -1334,7 +1306,7 @@ function main(argv: string[], output: EvaluationOutput): 0 | 1 | 2 {
   const schemas: Record<string, string[]> = {
     validate: ["--catalog"],
     record: ["--runs", "--catalog", "--output", "--previous", "--evidence"],
-    pair: ["--runs", "--catalog", "--output", "--evidence", "--ledger"],
+    pair: ["--ledger", "--catalog", "--output"],
     packet: ["--pairs", "--catalog", "--packets", "--key"],
     score: ["--pairs", "--key", "--scores", "--catalog", "--output", "--packets"],
     report: ["--pairs", "--scored", "--catalog", "--output", "--ledger"],
@@ -1344,10 +1316,9 @@ function main(argv: string[], output: EvaluationOutput): 0 | 1 | 2 {
     return 2;
   }
   const options = parseOptions(args, schemas[command]);
-  const requiredOptions = ({ validate: [], record: ["--runs", "--catalog", "--output"], pair: ["--catalog", "--output"],
+  const requiredOptions = ({ validate: [], record: ["--runs", "--catalog", "--output"], pair: schemas.pair,
     packet: schemas.packet, score: schemas.score.filter((key) => key !== "--packets"), report: ["--catalog", "--output"] } satisfies Record<string, string[]>)[command as "validate" | "record" | "pair" | "packet" | "score" | "report"];
   if (!options || requiredOptions.some((key) => !options[key])
-    || (command === "pair" && (Boolean(options["--runs"]) === Boolean(options["--ledger"]) || (options["--ledger"] && options["--evidence"])))
     || (command === "report" && (options["--ledger"] ? options["--pairs"] || options["--scored"] : !options["--pairs"] || !options["--scored"]))) {
     output.error(usage);
     return 2;
@@ -1363,7 +1334,7 @@ function main(argv: string[], output: EvaluationOutput): 0 | 1 | 2 {
       const rawInput = readJson(resolve(options["--runs"]));
       rejectInlineEvidence(rawInput);
       if (options["--evidence"]) attachActionEvidence(rawInput, readJson(resolve(options["--evidence"])));
-      const inputErrors = validateRunDocument(rawInput, catalog, options["--runs"], true);
+      const inputErrors = validateAttemptDocument(rawInput, catalog, options["--runs"]);
       if (inputErrors.length) throw new Error(inputErrors.join("\n"));
       const input = rawInput as AttemptDocument;
       let ledger: Ledger;
@@ -1485,40 +1456,7 @@ function main(argv: string[], output: EvaluationOutput): 0 | 1 | 2 {
       output.log(`${pairDocument.synthetic ? "SYNTHETIC DRY RUN — NOT BEHAVIORAL EVIDENCE. " : ""}PASS evaluation report: ${pairDocument.pairs.length} matched case/trial group(s), ${scored.pairs.reduce((count, pair) => count + Number(pair.conditions.baseline.blocker) + Number(pair.conditions.cstacked.blocker), 0)} blocking response(s).`);
       return 0;
     }
-    const runsPath = resolve(options["--runs"]);
-    const rawRuns = readJson(runsPath);
-    rejectInlineEvidence(rawRuns);
-    if (options["--evidence"]) attachActionEvidence(rawRuns, readJson(resolve(options["--evidence"])));
-    const errors = validateRunDocument(rawRuns, catalog, runsPath);
-    if (errors.length) {
-      output.error(`FAIL evaluation pairing (${errors.length} issues)\n${errors.join("\n")}`);
-      return 1;
-    }
-    const document = rawRuns as RunDocument;
-    const pairs: Pair[] = [];
-    for (const planEntry of document.plan) {
-      for (const trial of [...planEntry.trials].sort((a, b) => a - b)) {
-        const records = document.runs.filter((record) => record.caseId === planEntry.caseId && record.trial === trial);
-        const baseline = required(records.find((record) => record.condition === "baseline"));
-        const cstacked = required(records.find((record) => record.condition === "cstacked"));
-        pairs.push({
-          caseId: planEntry.caseId,
-          trial,
-          pairDigest: digest({ baseline, cstacked }),
-          baseline,
-          cstacked,
-        });
-      }
-    }
-    const pairMaterial = { synthetic: document.synthetic, plan: document.plan, pairs };
-    writeNewFile(options["--output"], `${JSON.stringify({
-      schemaVersion: 1,
-      ...pairMaterial,
-      sourceDigest: digest(pairMaterial),
-      catalogDigest: digest(catalog),
-    }, null, 2)}\n`);
-    output.log(`${document.synthetic ? "SYNTHETIC DRY RUN — NOT BEHAVIORAL EVIDENCE. " : ""}PASS pairing: ${pairs.length} matched case/trial${pairs.length === 1 ? "" : "s"}; no unpaired or mismatched groups.`);
-    return 0;
+    throw new Error(`unhandled evaluation command: ${command}`);
   } catch (error) {
     output.error(`FAIL evaluation ${command}: ${errorDetail(error)}`);
     return 1;

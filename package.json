@@ -1,9 +1,15 @@
 {
   "name": "cstacked",
   "private": false,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Portable engineering skills guided by Celestial's taste.",
-  "license": "CC-BY-4.0",
+  "license": "(MIT AND CC-BY-4.0)",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "bin": {
+    "cstacked": "dist/cstacked.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Celestial-0/CStacked.git"
@@ -30,6 +36,7 @@
     "adapters/claude-code/merge-pr.frontmatter.yaml",
     "adapters/merge-pr-invocation.md",
     "adapters/opencode/merge-pr.frontmatter.yaml",
+    "dist/cstacked.mjs",
     "skills/communication/edit-prose/SKILL.md",
     "skills/communication/edit-prose/NOTICE.md",
     "skills/communication/edit-prose/references/celestials-taste.md",
@@ -170,22 +177,18 @@
     "skills/focused-response/references/response-composition.md"
   ],
   "scripts": {
+    "build": "bun scripts/build-cli.ts",
     "check": "bun scripts/check.ts",
-    "typecheck": "bun node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "bun node_modules/typescript/bin/tsc -p tsconfig.runtime.json --noEmit && bun node_modules/typescript/bin/tsc --noEmit",
     "materialize": "bun scripts/skill-package.ts materialize",
     "validate": "bun scripts/skill-package.ts check",
-    "validate:spec-tickets": "bun scripts/validate-spec-tickets.ts",
     "evaluate": "bun scripts/evaluate.ts",
-    "evaluate:validate": "bun scripts/evaluate.ts validate",
-    "test": "bun test",
-    "test:evaluation": "bun test tests/evaluation.test.ts",
-    "test:skill-package": "bun test tests/skill-package.test.ts",
-    "test:release-pipeline": "bun test tests/release-pipeline.test.ts",
-    "test:npm-consumer": "bun test tests/npm-consumer.test.ts",
-    "test:spec-ticket-graph": "bun test tests/spec-ticket-graph.test.ts"
+    "test": "bun test"
   },
   "devDependencies": {
+    "@types-node24/node": "npm:@types/node@24.19.5",
     "@types/bun": "1.4.5",
-    "typescript": "5.9.3"
+    "skills": "1.10.1",
+    "typescript": "7.0.2"
   }
 }

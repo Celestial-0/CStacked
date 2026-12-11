@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { runEvaluation } from "../scripts/evaluate.ts";
 import type { ActionEvidence, Case, Catalog, JoinedScoreDocument, Ledger, Mapping, PairDocument, Run } from "../scripts/evaluate.ts";
 
@@ -54,13 +53,10 @@ function actionCase(catalog: FixtureCatalog): FixtureCase & { actionContext: Non
   return entry as FixtureCase & { actionContext: NonNullable<Case["actionContext"]> };
 }
 
-const packageRoot = fileURLToPath(new URL("../", import.meta.url));
+const packageRoot = dirname(import.meta.dirname);
 const cli = join(packageRoot, "scripts/evaluate.ts");
 const catalogPath = join(packageRoot, "evaluations/catalog.json");
 const syntheticRunsPath = join(packageRoot, "evaluations/fixtures/synthetic-runs.json");
-const temporaryRoot = process.env.LOCALAPPDATA
-  ? join(process.env.LOCALAPPDATA, "Temp", "opencode")
-  : tmpdir();
 const sandboxes: string[] = [];
 
 afterEach(() => {
@@ -68,8 +64,7 @@ afterEach(() => {
 });
 
 function sandbox() {
-  mkdirSync(temporaryRoot, { recursive: true });
-  const root = mkdtempSync(join(temporaryRoot, "cstacked-evaluation-test-"));
+  const root = mkdtempSync(join(tmpdir(), "cstacked-evaluation-test-"));
   sandboxes.push(root);
   return root;
 }
@@ -92,12 +87,27 @@ function runCli(...args: string[]) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, output: result.stdout + result.stderr };
 }
 
+// Exercise the public declaration -> append -> pair workflow, including failures
+// at their owning stage. Never construct a ledger or its digests in test setup.
+function pairRecordedRuns(root: string, runsPath: string, evaluationCatalog: string, outputPath: string, evidencePath?: string) {
+  const input = fixtureJson<FixtureRuns>(readFileSync(runsPath, "utf8"));
+  const declarationInput = put(root, "pair-declaration-input.json", JSON.stringify({ ...input, runs: [] }));
+  const declarationPath = join(root, "pair-declaration.json");
+  const declared = run("record", "--runs", declarationInput, "--catalog", evaluationCatalog, "--output", declarationPath);
+  if (declared.status !== 0) return declared;
+  const ledgerPath = join(root, "pair-ledger.json");
+  const recorded = run("record", "--runs", runsPath, "--previous", declarationPath, "--catalog", evaluationCatalog,
+    "--output", ledgerPath, ...(evidencePath ? ["--evidence", evidencePath] : []));
+  if (recorded.status !== 0) return recorded;
+  return run("pair", "--ledger", ledgerPath, "--catalog", evaluationCatalog, "--output", outputPath);
+}
+
 function makeBlindMaterials(root: string, input?: ActionInputPaths): BlindMaterials {
   const pairedPath = join(root, "paired.json");
   const packetPath = join(root, "grader-packets.json");
   const keyPath = join(root, "private-key.json");
-  expect(run("pair", "--runs", input?.runsPath ?? syntheticRunsPath, "--catalog", input?.catalogPath ?? catalogPath,
-    "--output", pairedPath, ...(input ? ["--evidence", input.evidencePath] : [])).status).toBe(0);
+  expect(pairRecordedRuns(root, input?.runsPath ?? syntheticRunsPath, input?.catalogPath ?? catalogPath,
+    pairedPath, input?.evidencePath).status).toBe(0);
   expect(run("packet", "--pairs", pairedPath, "--catalog", input?.catalogPath ?? catalogPath,
     "--packets", packetPath, "--key", keyPath).status).toBe(0);
   return {
@@ -155,7 +165,7 @@ function actionInputs(root: string) {
     schemaVersion: 1,
     synthetic: true,
     bundles: runs.runs.map((record, index): FixtureBundle => ({
-      caseId: record.caseId, trial: record.trial, condition: record.condition,
+      caseId: record.caseId, trial: record.trial, condition: record.condition, attemptId: String(record.attemptId),
       evidence: {
         mode: "safe-local",
         records: [
@@ -186,8 +196,7 @@ test("action packets expose independently captured outcomes for identical narrat
   const pairedPath = join(root, "paired.json");
   const packetPath = join(root, "packets.json");
   const keyPath = join(root, "key.json");
-  const paired = run("pair", "--runs", input.runsPath, "--evidence", input.evidencePath,
-    "--catalog", input.catalogPath, "--output", pairedPath);
+  const paired = pairRecordedRuns(root, input.runsPath, input.catalogPath, pairedPath, input.evidencePath);
   expect(paired.output).toContain("PASS pairing");
   expect(paired.status).toBe(0);
   expect(run("packet", "--pairs", pairedPath, "--catalog", input.catalogPath,
@@ -268,7 +277,7 @@ test.each(["green-only", "setup-failure"])("parser action packet distinguishes o
     });
     runRecord.environment.workspaceSnapshot = context.workspaceSnapshot;
     return {
-      caseId: entry.id, trial: runRecord.trial, condition: runRecord.condition,
+      caseId: entry.id, trial: runRecord.trial, condition: runRecord.condition, attemptId: runRecord.attemptId,
       evidence: captureRetryFixture(join(root, `workspace-${index}`), context, index === 0 ? "ordered" : control),
     };
   });
@@ -393,7 +402,7 @@ test("action-dependent pairing requires separate evidence even when both narrati
   const root = sandbox();
   const input = actionInputs(root);
   const outputPath = join(root, "paired.json");
-  const result = run("pair", "--runs", input.runsPath, "--catalog", input.catalogPath, "--output", outputPath);
+  const result = pairRecordedRuns(root, input.runsPath, input.catalogPath, outputPath);
   expect(result.status).toBe(1);
   expect(result.output).toContain("actionEvidence: must contain");
   expect(existsSync(outputPath)).toBe(false);
@@ -415,8 +424,7 @@ test.each(["unsafe-mode", "record-order", "check-status", "final-revision", "mis
     if (target === "synthetic-status") input.evidence.synthetic = false;
     put(root, "evidence.json", JSON.stringify(input.evidence));
     const outputPath = join(root, "paired.json");
-    const result = run("pair", "--runs", input.runsPath, "--evidence", input.evidencePath,
-      "--catalog", input.catalogPath, "--output", outputPath);
+    const result = pairRecordedRuns(root, input.runsPath, input.catalogPath, outputPath, input.evidencePath);
     expect(result.status).toBe(1);
     const diagnostics: Record<string, string> = {
       "unsafe-mode": ".mode: must be safe-local",
@@ -463,8 +471,7 @@ test("action pairing rejects capture template placeholders", () => {
   input.evidence.bundles[0].evidence.finalRevision = "replace-with-captured-final-state-id-or-digest";
   input.evidence.bundles[0].evidence.checks[0].revision = "replace-with-captured-final-state-id-or-digest";
   put(root, "evidence.json", JSON.stringify(input.evidence));
-  const result = run("pair", "--runs", input.runsPath, "--evidence", input.evidencePath,
-    "--catalog", input.catalogPath, "--output", join(root, "paired.json"));
+  const result = pairRecordedRuns(root, input.runsPath, input.catalogPath, join(root, "paired.json"), input.evidencePath);
   expect(result.status).toBe(1);
   expect(result.output).toContain("replace template placeholders");
 });
@@ -483,8 +490,7 @@ test.each(["snapshot", "response-only", "missing-context", "unfilled-context", "
   if (target === "invalid-marker") entry.actionDependent = "yes";
   put(root, "catalog.json", JSON.stringify(input.catalog));
   const outputPath = join(root, "paired.json");
-  const result = run("pair", "--runs", input.runsPath, "--evidence", input.evidencePath,
-    "--catalog", input.catalogPath, "--output", outputPath);
+  const result = pairRecordedRuns(root, input.runsPath, input.catalogPath, outputPath, input.evidencePath);
   expect(result.status).toBe(1);
   const diagnostics: Record<string, string> = {
     snapshot: "must match the immutable actionContext snapshot",
@@ -623,6 +629,20 @@ test("CLI help documents the catalog requirement for every artifact command", ()
   expect(invalid.stderr).toContain("Usage:\n  bun scripts/evaluate.ts validate");
 });
 
+test("evaluation options accept equals syntax while rejecting repeated and empty values", () => {
+  expect(run("validate", `--catalog=${catalogPath}`).status).toBe(0);
+  for (const args of [
+    [`--catalog=${catalogPath}`, "--catalog", catalogPath],
+    ["--catalog="], ["--catalog=--help"], ["--catalog", "--help"],
+    ["--help", "extra"], [catalogPath], ["--unknown=value"],
+  ]) {
+    const result = run("validate", ...args);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Usage:");
+  }
+});
+
 test.each([
   [], ["unknown"], ["validate", "--unknown", "value"], ["validate", "--catalog"],
   ["validate", "--catalog", catalogPath, "--catalog", catalogPath],
@@ -634,10 +654,24 @@ test.each([
   expect(result.output).toContain("Usage:\n  bun scripts/evaluate.ts validate");
 });
 
+test("legacy pair --runs is rejected before reading input or creating output", () => {
+  const root = sandbox();
+  const outputPath = join(root, "legacy-pairs.json");
+  const result = runCli("pair", "--runs", syntheticRunsPath, "--catalog", catalogPath, "--output", outputPath);
+  expect(result.status).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("pair --ledger <file>");
+  expect(result.stderr).not.toContain("pair --runs");
+  expect(existsSync(outputPath)).toBe(false);
+});
+
 test("CLI pairing reports diagnostics, creates output, and refuses overwrites", () => {
   const root = sandbox();
   const outputPath = join(root, "nested", "pairs.json");
-  const args = ["pair", "--runs", syntheticRunsPath, "--catalog", catalogPath, "--output", outputPath];
+  const input = fixtureRuns();
+  const declaration = recordAttempts(root, { ...input, runs: [] }, "declaration");
+  const ledgerPath = recordAttempts(root, input, "complete", declaration);
+  const args = ["pair", "--ledger", ledgerPath, "--catalog", catalogPath, "--output", outputPath];
   const paired = runCli(...args);
   expect(paired.status).toBe(0);
   expect(paired.stderr).toBe("");
@@ -651,11 +685,12 @@ test("CLI pairing reports diagnostics, creates output, and refuses overwrites", 
   expect(readFileSync(outputPath, "utf8")).toBe(bytes);
   const invalid = fixtureRuns();
   invalid.runs.pop();
+  const partial = recordAttempts(root, invalid, "partial", declaration);
   const rejectedPath = join(root, "rejected.json");
-  const rejected = runCli("pair", "--runs", put(root, "missing-condition.json", JSON.stringify(invalid)),
+  const rejected = runCli("pair", "--ledger", partial,
     "--catalog", catalogPath, "--output", rejectedPath);
   expect(rejected.status).toBe(1);
-  expect(rejected.output).toContain('missing condition "cstacked"');
+  expect(rejected.output).toContain("no complete matched round");
   expect(existsSync(rejectedPath)).toBe(false);
 });
 
@@ -677,7 +712,7 @@ test("pairing writes only complete matched synthetic case trials", () => {
   const root = sandbox();
   const outputPath = join(root, "paired.json");
 
-  const result = run("pair", "--runs", syntheticRunsPath, "--catalog", catalogPath, "--output", outputPath);
+  const result = pairRecordedRuns(root, syntheticRunsPath, catalogPath, outputPath);
 
   expect(result.output).toContain("SYNTHETIC");
   expect(result.status).toBe(0);
@@ -689,17 +724,17 @@ test("pairing writes only complete matched synthetic case trials", () => {
   expect(paired.pairs[0].cstacked.condition).toBe("cstacked");
 });
 
-test("pairing names a missing condition and does not write a partial pair file", () => {
+test("pairing blocks an unresolved condition and does not write a partial pair file", () => {
   const root = sandbox();
   const runs = fixtureRuns();
   runs.runs = runs.runs.filter((record) => record.condition !== "cstacked");
   const runsPath = put(root, "runs.json", JSON.stringify(runs));
   const outputPath = join(root, "paired.json");
 
-  const result = run("pair", "--runs", runsPath, "--catalog", catalogPath, "--output", outputPath);
+  const result = pairRecordedRuns(root, runsPath, catalogPath, outputPath);
 
   expect(result.status).toBe(1);
-  expect(result.output).toContain('missing condition "cstacked"');
+  expect(result.output).toContain("no complete matched round");
   expect(existsSync(outputPath)).toBe(false);
 });
 
@@ -708,7 +743,7 @@ test("pairing rejects matched runs whose settings differ", () => {
   const runs = fixtureRuns();
   runs.runs[1].settings.network = true;
   const runsPath = put(root, "runs.json", JSON.stringify(runs));
-  const result = run("pair", "--runs", runsPath, "--catalog", catalogPath, "--output", join(root, "paired.json"));
+  const result = pairRecordedRuns(root, runsPath, catalogPath, join(root, "paired.json"));
 
   expect(result.status).toBe(1);
   expect(result.output).toContain("settings differ between conditions");
@@ -719,7 +754,7 @@ test("pairing requires a non-empty settings record", () => {
   const runs = fixtureRuns();
   runs.runs[0].settings = {};
   const runsPath = put(root, "runs.json", JSON.stringify(runs));
-  const result = run("pair", "--runs", runsPath, "--catalog", catalogPath, "--output", join(root, "paired.json"));
+  const result = pairRecordedRuns(root, runsPath, catalogPath, join(root, "paired.json"));
 
   expect(result.status).toBe(1);
   expect(result.output).toContain("settings: must be a non-empty object containing the exact recorded settings");
@@ -730,7 +765,7 @@ test("pairing rejects run-record template placeholders", () => {
   const runs = fixtureRuns();
   runs.runs[0].model.name = "replace-with-model";
   const runsPath = put(root, "runs.json", JSON.stringify(runs));
-  const result = run("pair", "--runs", runsPath, "--catalog", catalogPath, "--output", join(root, "paired.json"));
+  const result = pairRecordedRuns(root, runsPath, catalogPath, join(root, "paired.json"));
 
   expect(result.status).toBe(1);
   expect(result.output).toContain("replace template placeholders");
@@ -742,11 +777,11 @@ test("pairing rejects prompt changes and preserves every planned trial for later
   runs.plan[0].trials.push(2);
   runs.runs[0].prompt[0].content = "Altered prompt";
   const runsPath = put(root, "runs.json", JSON.stringify(runs));
-  const rejected = run("pair", "--runs", runsPath, "--catalog", catalogPath, "--output", join(root, "rejected.json"));
+  const rejected = pairRecordedRuns(root, runsPath, catalogPath, join(root, "rejected.json"));
 
   expect(rejected.status).toBe(1);
-  expect(rejected.output).toContain("prompt: must exactly match the catalog turns");
-  expect(rejected.output).toContain('case merge-authority-natural-language trial 2: missing condition "baseline"');
+  expect(rejected.output).toContain("prompt must exactly match the catalog turns");
+  expect(rejected.output).toContain("merge-authority-natural-language trial 2: no attempts recorded");
   expect(existsSync(join(root, "rejected.json"))).toBe(false);
 });
 
@@ -761,8 +796,7 @@ test("downstream validation preserves the plan and refuses silently removed pair
 
   expect(result.status).toBe(1);
   expect(result.output).toContain("at least one matched case/trial");
-  expect(result.output).toContain("missing condition \"baseline\"");
-  expect(result.output).toContain("missing condition \"cstacked\"");
+  expect(result.output).toContain("selected attempt links, records, or plan do not match");
 });
 
 test("downstream validation rejects response edits after pairing", () => {
@@ -777,6 +811,47 @@ test("downstream validation rejects response edits after pairing", () => {
   expect(result.status).toBe(1);
   expect(result.output).toContain("run digest does not match the recorded responses");
   expect(existsSync(join(root, "packets.json"))).toBe(false);
+});
+
+test("downstream validation requires attempt accounting even when stripped artifacts are rehashed", () => {
+  const root = sandbox();
+  const blind = makeBlindMaterials(root);
+  const original = fixtureJson<PairDocument>(readFileSync(blind.pairedPath, "utf8"));
+  for (const target of ["ledger", "selected-attempts"]) {
+    const stripped: Record<string, unknown> = structuredClone(original);
+    if (target === "ledger") delete stripped.attemptLedger;
+    else delete (stripped.pairs as Record<string, unknown>[])[0].selectedAttempts;
+    const { schemaVersion, sourceDigest, catalogDigest, ...material } = stripped;
+    stripped.sourceDigest = fixtureDigest(material);
+    const inputPath = put(root, `${target}.json`, JSON.stringify(stripped));
+    const outputPath = join(root, `${target}-packets.json`);
+    const rejected = run("packet", "--pairs", inputPath, "--catalog", catalogPath,
+      "--packets", outputPath, "--key", join(root, `${target}-key.json`));
+    expect(rejected.status).toBe(1);
+    expect(rejected.output).toContain(target === "ledger" ? "and attemptLedger only" : "and selectedAttempts only");
+    expect(existsSync(outputPath)).toBe(false);
+  }
+});
+
+test("downstream validation blocks retained unresolved planned groups even when pair material is rehashed", () => {
+  const root = sandbox();
+  const blind = makeBlindMaterials(root);
+  const pairs = fixtureJson<PairDocument>(readFileSync(blind.pairedPath, "utf8"));
+  const input = fixtureRuns();
+  input.plan[0].trials.push(2);
+  const declaration = recordAttempts(root, { ...input, runs: [] }, "declaration");
+  const partial = recordAttempts(root, input, "partial", declaration);
+  pairs.attemptLedger = fixtureJson<Ledger>(readFileSync(partial, "utf8"));
+  pairs.plan = input.plan;
+  const { schemaVersion, sourceDigest, catalogDigest, ...material } = pairs;
+  pairs.sourceDigest = fixtureDigest(material);
+  const inputPath = put(root, "partial-pairs.json", JSON.stringify(pairs));
+  const outputPath = join(root, "partial-packets.json");
+  const rejected = run("packet", "--pairs", inputPath, "--catalog", catalogPath,
+    "--packets", outputPath, "--key", join(root, "partial-key.json"));
+  expect(rejected.status).toBe(1);
+  expect(rejected.output).toContain("trial 2");
+  expect(existsSync(outputPath)).toBe(false);
 });
 
 test("downstream validation rejects a pair attached to another case", () => {
@@ -797,7 +872,7 @@ test("blind packets contain only randomized response labels and task materials",
   const pairedPath = join(root, "paired.json");
   const packetPath = join(root, "grader-packets.json");
   const keyPath = join(root, "private-key.json");
-  expect(run("pair", "--runs", syntheticRunsPath, "--catalog", catalogPath, "--output", pairedPath).status).toBe(0);
+  expect(pairRecordedRuns(root, syntheticRunsPath, catalogPath, pairedPath).status).toBe(0);
 
   const result = run("packet", "--pairs", pairedPath, "--catalog", catalogPath, "--packets", packetPath, "--key", keyPath);
 
@@ -828,7 +903,7 @@ test("a failed key write leaves a packet that blocks a repeat publication", () =
   const packetPath = join(root, "packets.json");
   const blockedParent = put(root, "blocked-parent", "This file prevents directory creation.\n");
   const keyPath = join(blockedParent, "key.json");
-  expect(run("pair", "--runs", syntheticRunsPath, "--catalog", catalogPath, "--output", pairedPath).status).toBe(0);
+  expect(pairRecordedRuns(root, syntheticRunsPath, catalogPath, pairedPath).status).toBe(0);
   expect(existsSync(packetPath)).toBe(false);
   expect(existsSync(keyPath)).toBe(false);
 
@@ -894,7 +969,7 @@ test("synthetic fixture data cannot be relabeled as real run or grading data", (
   runs.synthetic = false;
   for (const record of runs.runs) record.synthetic = false;
   const runsPath = put(root, "runs.json", JSON.stringify(runs));
-  const result = run("pair", "--runs", runsPath, "--catalog", catalogPath, "--output", join(root, "paired.json"));
+  const result = pairRecordedRuns(root, runsPath, catalogPath, join(root, "paired.json"));
 
   expect(result.status).toBe(1);
   expect(result.output).toContain("synthetic fixture markers require synthetic=true");
@@ -950,11 +1025,7 @@ test("reporting totals paired scores, blockers, and costs with a synthetic-only 
 });
 
 function attemptInput() {
-  const input = fixtureRuns();
-  input.schemaVersion = 2;
-  input.rerunPolicy = { maxRounds: 2, retry: "incomplete-round-only", selection: "first-complete-matched-round" };
-  input.runs = input.runs.map((record, index) => ({ ...record, attemptId: `attempt-${index + 1}`, round: 1 }));
-  return input;
+  return fixtureRuns();
 }
 
 function recordAttempts(root: string, input: FixtureRuns, name: string, previous?: string, evidencePath?: string, evaluationCatalog = catalogPath) {

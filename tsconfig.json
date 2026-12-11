@@ -12,5 +12,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["scripts/**/*.ts", "tests/**/*.ts"]
+  "include": ["cli/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 }

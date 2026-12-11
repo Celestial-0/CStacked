@@ -1,0 +1,25 @@
+export {
+  canonicalPathForComparison,
+  pathsEqualOrOverlap,
+  formatManifestSkillsDir,
+  resolveMetadataDir,
+  resolveManifestPath,
+  type InstallationScope,
+} from "./paths.ts";
+export {
+  AGENT_TARGET_CATALOG,
+  listAgentTargets,
+  isAgentTargetId,
+  isPlacementTargetId,
+  resolveAgentSkillsDir,
+  allGlobalProtectedRoots,
+  assertProjectScopeDistinctFromGlobal,
+  resolveScopeContext,
+  type AgentTargetId,
+  type PlacementTargetId,
+  type AgentTargetDefinition,
+  type TargetGroup,
+  type ScopeContext,
+  type ScopeAndSelectionOptions,
+  type MaintenanceScopeOptions,
+} from "./targets.ts";

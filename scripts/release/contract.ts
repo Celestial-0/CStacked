@@ -1,0 +1,12 @@
+export const PUBLISHER_REPOSITORY = "Celestial-0/CStacked" as const;
+export const NPM_PACKAGE_NAME = "cstacked" as const;
+export const NPM_REGISTRY = "https://registry.npmjs.org" as const;
+export const EXPECTED_SPLIT_LICENSE = "(MIT AND CC-BY-4.0)" as const;
+export const EXPECTED_BIN_NAME = "cstacked" as const;
+export const EXPECTED_BIN_PATH = "dist/cstacked.mjs" as const;
+export const PINNED_NODE_VERSION = "26.15.0" as const;
+export const PINNED_MINIMUM_NODE_VERSION = "24.24.0" as const;
+export const EXPECTED_NODE_ENGINE = `>=${PINNED_MINIMUM_NODE_VERSION}` as const;
+export const PINNED_NPM_VERSION = "11.21.3" as const;
+export const PINNED_BUN_VERSION = "1.4.5" as const;
+export const PINNED_SKILLS_VERSION = "1.10.1" as const;

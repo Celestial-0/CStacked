@@ -3,13 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { runSpecTicketGraph } from "../scripts/validate-spec-tickets.ts";
 
-const cli = fileURLToPath(new URL("../scripts/validate-spec-tickets.ts", import.meta.url));
-const temporaryRoot = process.env.LOCALAPPDATA
-  ? join(process.env.LOCALAPPDATA, "Temp", "opencode")
-  : tmpdir();
+const cli = join(import.meta.dirname, "../scripts/validate-spec-tickets.ts");
 const sandboxes: string[] = [];
 
 afterEach(() => {
@@ -23,8 +19,7 @@ function put(root: string, path: string, contents: string) {
 }
 
 function createWorkspace() {
-  mkdirSync(temporaryRoot, { recursive: true });
-  const root = mkdtempSync(join(temporaryRoot, "cstacked-spec-tickets-test-"));
+  const root = mkdtempSync(join(tmpdir(), "cstacked-spec-tickets-test-"));
   sandboxes.push(root);
   const spec = join(root, "spec.md");
   const tickets = join(root, "issues");
@@ -207,6 +202,34 @@ test("project-local sections, identifiers, filenames, and blocker labels can be 
 
   expect(result.status).toBe(0);
   expect(result.output).toContain("PASS spec/ticket graph: 1 ticket");
+});
+
+test("equals options preserve repeated sections and exact custom blocker labels", () => {
+  const workspace = createWorkspace();
+  const label = "Needs [A-Z]+ (build)? / v1.0-$";
+  put(workspace.root, "spec.md", "## Goal\nExport data.\n\n## Behavior\nWrite a file.\n");
+  put(workspace.root, "issues/01-export-data.md", `# Export\n\n${label}: none\n`);
+  put(workspace.root, "issues/02-review-export.md", `# Review\n\n${label}: 01\n`);
+  const options = ["--section=Goal", "--section", "Behavior", `--blocker-label=${label}`];
+  expect(run(workspace, ...options).status).toBe(0);
+  put(workspace.root, "issues/02-review-export.md", "# Review\n\nNeeds Z build / v1x0-$: 01\n");
+  const rejected = run(workspace, ...options);
+  expect(rejected.status).toBe(1);
+  expect(rejected.output).toContain(`missing blocker line for "${label}"`);
+});
+
+test("graph options reject repeated singleton flags, missing values, and unexpected arguments", () => {
+  const workspace = createWorkspace();
+  for (const options of [
+    ["--spec", workspace.spec], ["--tickets="], ["--section"], ["--section="],
+    ["--blocker-label", "--help"], ["--id-pattern", "["], ["--blocker-label", "Invalid: label"],
+    ["--blocker-label", "First", "--blocker-label=Second"], ["unexpected"], ["--", "unexpected"],
+  ]) {
+    const result = run(workspace, ...options);
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Usage:");
+  }
 });
 
 test("invalid CLI arguments use the documented usage exit code", () => {

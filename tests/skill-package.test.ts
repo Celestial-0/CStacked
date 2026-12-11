@@ -1,16 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
-import { skillEntrypointForId, skillEntriesFromFiles } from "../scripts/skill-layout.ts";
+import { dirname, join, relative } from "node:path";
+import {
+  CANONICAL_CSTACKED_SKILLS,
+  VIRTUAL_ROOT_CATEGORY,
+  assertCStackedCollection,
+  listOrdinaryFiles,
+  skillEntrypointForId,
+} from "../cli/core/inventory/index.ts";
 import { runSkillPackage } from "../scripts/skill-package.ts";
 
-const cli = fileURLToPath(new URL("../scripts/skill-package.ts", import.meta.url));
-const temporaryRoot = process.env.LOCALAPPDATA
-  ? join(process.env.LOCALAPPDATA, "Temp", "opencode")
-  : tmpdir();
+const sourceCheckout = dirname(import.meta.dirname);
+const cli = join(sourceCheckout, "scripts/skill-package.ts");
 const packages: string[] = [];
 
 afterEach(() => {
@@ -24,8 +27,7 @@ function put(root: string, path: string, contents: string | Buffer) {
 }
 
 function createPackage() {
-  mkdirSync(temporaryRoot, { recursive: true });
-  const root = mkdtempSync(join(temporaryRoot, "cstacked-test-"));
+  const root = mkdtempSync(join(tmpdir(), "cstacked-test-"));
   packages.push(root);
   put(root, "shared-references.json", '{"example": []}\n');
   put(root, "skills/example/SKILL.md", "---\nname: example\ndescription: Check a real package.\n---\n\n# Example\n");
@@ -47,21 +49,28 @@ function runCli(root: string, action = "check", ...args: string[]) {
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
-function copyPublishedPackage() {
-  const root = mkdtempSync(join(temporaryRoot, "cstacked-published-test-"));
+function copyPublishedSubset(skillIds: readonly string[]) {
+  const root = mkdtempSync(join(tmpdir(), "cstacked-subset-test-"));
   packages.push(root);
-  cpSync(fileURLToPath(new URL("../", import.meta.url)), root, {
-    recursive: true,
-    filter: (path) => ![".git", "node_modules"].includes(basename(path)),
-  });
-  return root;
-}
+  const allReferences = sharedReferences(sourceCheckout);
+  const entriesById = new Map(assertCStackedCollection(sourceCheckout).map((entry) => [entry.id, entry]));
+  const subsetReferences: Record<string, string[]> = {};
+  const neededCanonicalRefs = new Set<string>();
 
-function listFiles(directory: string, prefix = ""): string[] {
-  return readdirSync(join(directory, prefix), { withFileTypes: true }).flatMap((entry) => {
-    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-    return entry.isDirectory() ? listFiles(directory, path) : [path];
-  });
+  for (const id of skillIds) {
+    const entry = entriesById.get(id);
+    if (!entry) throw new Error(`Missing canonical skill ${id}`);
+    cpSync(join(sourceCheckout, entry.sourceRoot), join(root, entry.sourceRoot), { recursive: true });
+    const declared = allReferences[id] ?? [];
+    subsetReferences[id] = declared;
+    for (const refName of declared) neededCanonicalRefs.add(refName);
+  }
+
+  for (const refName of neededCanonicalRefs) {
+    cpSync(join(sourceCheckout, "references", refName), join(root, "references", refName));
+  }
+  put(root, "shared-references.json", `${JSON.stringify(subsetReferences, null, 2)}\n`);
+  return root;
 }
 
 function sourceRoot(root: string, id: string) {
@@ -96,93 +105,72 @@ function frontmatter(text: string) {
 }
 
 function snapshot(root: string) {
-  return listFiles(root).sort().map((path) => [path, readFileSync(join(root, path)).toString("base64")]);
+  return listOrdinaryFiles(root).map((path) => [path, readFileSync(join(root, path)).toString("base64")]);
 }
 
-const publishedSkillIds = [
-  "cstacked",
-  "cstacked-preferences",
-  "setup-project-workflow",
-  "triage-incoming-work",
-  "frame-problem",
-  "domain-modeling",
-  "codebase-design",
-  "technical-research",
-  "write-spec",
-  "create-tickets",
-  "prototype",
-  "plan-project",
-  "implement-ticket",
-  "implement-spec",
-  "diagnose",
-  "tdd",
-  "verification-skill",
-  "formal-verification",
-  "improve-architecture",
-  "assess-impact",
-  "review-code",
-  "test-change",
-  "review-loop",
-  "review-panel",
-  "review-session",
-  "create-pr",
-  "comment-pr",
-  "monitor-pr",
-  "update-pr",
-  "continue-work",
-  "prepare-pr",
-  "merge-pr",
-  "focused-response",
-  "edit-prose",
-];
+test("real repository checkout passes package check directly without copying", () => {
+  const result = run(sourceCheckout);
+  expect(result.status).toBe(0);
+  expect(result.output).toContain(`PASS CStacked package: ${CANONICAL_CSTACKED_SKILLS.length} skill(s)`);
+});
 
 test("published skills carry portable metadata and repairable shared-reference copies", () => {
-  const root = copyPublishedPackage();
-  const entries = skillEntriesFromFiles(listFiles(join(root, "skills")).map((path) => `skills/${path}`));
-  expect(entries.map(({ id }) => id).sort()).toEqual(publishedSkillIds.slice().sort());
+  const entries = assertCStackedCollection(sourceCheckout);
+  expect(entries.map(({ id }) => id)).toEqual(CANONICAL_CSTACKED_SKILLS.map(({ id }) => id));
   expect(entries.filter(({ category }) => category === "engineering")).toHaveLength(30);
   expect(entries.filter(({ category }) => category === "communication").map(({ id }) => id)).toEqual(["edit-prose"]);
-  expect(entries.filter(({ category }) => !category).map(({ id }) => id).sort())
+  expect(entries.filter(({ category }) => category === VIRTUAL_ROOT_CATEGORY).map(({ id }) => id))
     .toEqual(["cstacked", "cstacked-preferences", "focused-response"]);
-  expect(existsSync(join(root, "skills/engineering/SKILL.md"))).toBe(false);
-  expect(existsSync(join(root, "skills/communication/SKILL.md"))).toBe(false);
+  expect(existsSync(join(sourceCheckout, "skills/engineering/SKILL.md"))).toBe(false);
+  expect(existsSync(join(sourceCheckout, "skills/communication/SKILL.md"))).toBe(false);
 
-  const references = sharedReferences(root);
-  const removedCopies: { name: string; target: string }[] = [];
+  const references = sharedReferences(sourceCheckout);
   for (const { id, entrypoint, sourceRoot: skillRoot } of entries) {
-    expect(existsSync(join(root, entrypoint))).toBe(true);
-    const text = readFileSync(join(root, entrypoint), "utf8");
+    expect(existsSync(join(sourceCheckout, entrypoint))).toBe(true);
+    const text = readFileSync(join(sourceCheckout, entrypoint), "utf8");
     const { metadata } = frontmatter(text);
     expect(metadata.name).toBe(id);
     expect(typeof metadata.description).toBe("string");
     for (const name of references[id]) {
-      const target = join(root, skillRoot, "references", name);
+      const target = join(sourceCheckout, skillRoot, "references", name);
+      expect(lstatSync(target).isFile()).toBe(true);
+      expect(readFileSync(target)).toEqual(readFileSync(join(sourceCheckout, "references", name)));
+    }
+  }
+
+  // Exercise removal and materialization against a minimal subset spanning all categories and shared references.
+  const subsetIds = ["cstacked", "edit-prose", "review-code"] as const;
+  const subsetRoot = copyPublishedSubset(subsetIds);
+  const removedCopies: { name: string; target: string }[] = [];
+  for (const id of subsetIds) {
+    const skillRoot = sourceRoot(subsetRoot, id);
+    for (const name of references[id]) {
+      const target = join(skillRoot, "references", name);
       expect(lstatSync(target).isFile()).toBe(true);
       rmSync(target);
       removedCopies.push({ name, target });
     }
   }
 
-  const missing = run(root);
+  const missing = run(subsetRoot);
   expect(missing.status).toBe(1);
   for (const { target } of removedCopies) {
-    expect(missing.output).toContain(`${relative(root, target).replaceAll("\\", "/")}: missing shared copy`);
+    expect(missing.output).toContain(`${relative(subsetRoot, target).replaceAll("\\", "/")}: missing shared copy`);
   }
-  expect(run(root, "materialize").status).toBe(0);
+  expect(run(subsetRoot, "materialize").status).toBe(0);
   for (const { name, target } of removedCopies) {
     expect(lstatSync(target).isFile()).toBe(true);
-    expect(readFileSync(target)).toEqual(readFileSync(join(root, "references", name)));
+    expect(readFileSync(target)).toEqual(readFileSync(join(subsetRoot, "references", name)));
   }
-  expect(run(root).status).toBe(0);
-}, 20000);
+  expect(run(subsetRoot).status).toBe(0);
+});
 
 test("every skill entrypoint states its trigger, inputs, output, completion, and failure contract", () => {
-  const root = copyPublishedPackage();
-  const skillRoots = skillEntriesFromFiles(listFiles(join(root, "skills")).map((path) => `skills/${path}`));
+  const skillRoots = assertCStackedCollection(sourceCheckout);
 
-  expect(skillRoots).toHaveLength(34);
+  expect(skillRoots).toHaveLength(CANONICAL_CSTACKED_SKILLS.length);
   for (const { id, entrypoint } of skillRoots) {
-    const text = readFileSync(join(root, entrypoint), "utf8");
+    const text = readFileSync(join(sourceCheckout, entrypoint), "utf8");
     const { match, metadata } = frontmatter(text);
     expect(metadata.name).toBe(id);
     expect(typeof metadata.description).toBe("string");
@@ -199,18 +187,7 @@ test("every skill entrypoint states its trigger, inputs, output, completion, and
 });
 
 test.each(["focused-response", "edit-prose"])("%s validates with its resources and no other installed skills", (id) => {
-  const root = copyPublishedPackage();
-  const references = sharedReferences(root);
-  const entries = skillEntriesFromFiles(listFiles(join(root, "skills")).map((path) => `skills/${path}`));
-  for (const entry of entries) {
-    if (entry.id !== id) rmSync(join(root, entry.sourceRoot), { recursive: true });
-  }
-  for (const entry of readdirSync(join(root, "skills"), { withFileTypes: true })) {
-    const directory = join(root, "skills", entry.name);
-    if (entry.isDirectory() && readdirSync(directory).length === 0) rmSync(directory, { recursive: true });
-  }
-  put(root, "shared-references.json", JSON.stringify({ [id]: references[id] }));
-
+  const root = copyPublishedSubset([id]);
   const selectedRoot = sourceRoot(root, id);
   for (const resource of ["references/celestials-taste.md", "references/response-composition.md"]) {
     expect(lstatSync(join(selectedRoot, resource)).isFile()).toBe(true);
@@ -222,24 +199,21 @@ test.each(["focused-response", "edit-prose"])("%s validates with its resources a
 });
 
 test("edit-prose includes its independent pattern guide", () => {
-  const root = copyPublishedPackage();
-  const skillRoot = sourceRoot(root, "edit-prose");
+  const skillRoot = sourceRoot(sourceCheckout, "edit-prose");
   const entrypoint = readFileSync(join(skillRoot, "SKILL.md"), "utf8");
 
   expect(entrypoint).toContain("references/patterns.md");
   expect(entrypoint).not.toMatch(/^license:/m);
   expect(existsSync(join(skillRoot, "LICENSE"))).toBe(false);
   expect(existsSync(join(skillRoot, "references/patterns.md"))).toBe(true);
-  expect(run(root).status).toBe(0);
 });
 
 test("merge-pr keeps Codex invocation policy in its runtime adapter", () => {
-  const root = copyPublishedPackage();
-  const entrypoint = skillEntrypointForId(root, "merge-pr");
+  const entrypoint = skillEntrypointForId(sourceCheckout, "merge-pr");
   if (!entrypoint) throw new Error("Missing merge-pr fixture");
   const { metadata } = frontmatter(readFileSync(entrypoint, "utf8"));
   expect(Object.hasOwn(metadata, "disable-model-invocation")).toBe(false);
-  const adapter = join(sourceRoot(root, "merge-pr"), "agents/openai.yaml");
+  const adapter = join(sourceRoot(sourceCheckout, "merge-pr"), "agents/openai.yaml");
   expect(existsSync(adapter)).toBe(true);
   expect(Bun.YAML.parse(readFileSync(adapter, "utf8"))).toEqual({
     policy: { allow_implicit_invocation: false },
@@ -247,8 +221,7 @@ test("merge-pr keeps Codex invocation policy in its runtime adapter", () => {
 });
 
 test.each(["claude-code", "opencode"])("merge-pr ships the %s explicit-invocation fragment", (host) => {
-  const root = copyPublishedPackage();
-  const fragment = join(root, `adapters/${host}/merge-pr.frontmatter.yaml`);
+  const fragment = join(sourceCheckout, `adapters/${host}/merge-pr.frontmatter.yaml`);
   expect(existsSync(fragment)).toBe(true);
   expect(Bun.YAML.parse(readFileSync(fragment, "utf8"))).toEqual({
     "disable-model-invocation": true,
@@ -352,6 +325,17 @@ test.each<[string, (root: string) => void, string]>([
   ["category entrypoint shadowing", (root) => {
     put(root, "skills/example/child/SKILL.md", "---\nname: child\ndescription: Nested.\n---\n");
   }, "ambiguous parent skill"],
+  ["literal root category directory", (root) => {
+    put(root, "skills/root/child/SKILL.md", "---\nname: child\ndescription: Forbidden literal root category.\n---\n");
+  }, 'literal "root" category'],
+  ["loose file at category level", (root) => {
+    put(root, "skills/engineering/child/SKILL.md", "---\nname: child\ndescription: Categorized child.\n---\n");
+    put(root, "skills/engineering/loose.md", "# Loose category file\n");
+    put(root, "shared-references.json", '{"example": [], "child": []}\n');
+  }, "skills/engineering/loose.md"],
+  ["case-mismatched categorized entrypoint", (root) => {
+    put(root, "skills/engineering/child/skill.md", "---\nname: child\ndescription: Wrong case.\n---\n");
+  }, "skills/engineering/child/skill.md: invalid skill path"],
 ])("nested path ambiguity: %s", (_case, addInvalidPath, diagnostic) => {
   const root = createPackage();
   addInvalidPath(root);
@@ -403,6 +387,28 @@ test("unknown commands and extra arguments return usage errors", () => {
     expect(result.status).toBe(2);
     expect(result.output).toContain("Usage:");
   }
+});
+
+test("package option parsing preserves help and rejects malformed flags without writes", () => {
+  const root = createPackage();
+  const before = snapshot(root);
+  for (const [args, expectedStatus] of [
+    [["--help"], 0], [["check", root], 0],
+    [[], 2], [["--help", "--help"], 2], [["--help=true"], 2], [["check", root, "--help"], 2],
+    [["check", "--unknown"], 2], [["check", "-x"], 2], [["check", root, "extra"], 2],
+  ] satisfies [string[], number][]) {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const status = runSkillPackage(args, { log: (line) => stdout.push(String(line)), error: (line) => stderr.push(String(line)) });
+    expect(status).toBe(expectedStatus);
+    if (status === 2) {
+      expect(stdout).toEqual([]);
+      expect(stderr.join("\n")).toContain("Usage:");
+    } else {
+      expect(stderr).toEqual([]);
+    }
+  }
+  expect(snapshot(root)).toEqual(before);
 });
 
 test.each([
