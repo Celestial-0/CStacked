@@ -1,8 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { hashSkillTree } from "../cli/core/inventory/index.ts";
 import {
   inspectStatus,
@@ -10,82 +8,20 @@ import {
   type InstallationManifest,
 } from "../cli/index.ts";
 import { runCli, type CliOptions } from "../cli/cli.ts";
+import {
+  cleanupWorkspaces,
+  createSandbox,
+  createWorkspace,
+  denyReadPermission,
+  linkDir,
+  put,
+} from "./helpers/cli-workspace.ts";
 
 // Schema v1 storage paths are observable contracts, independent of engine constants.
 const CSTACKED_METADATA_DIRNAME = ".cstacked";
 const INSTALLATION_MANIFEST_FILENAME = "installation-manifest.json";
-const sandboxes: string[] = [];
-const cleanups: Array<() => void> = [];
 
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    try {
-      cleanup();
-    } catch {
-      // Best-effort cleanup before removing temp directories.
-    }
-  }
-  for (const dir of sandboxes.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function denyReadPermission(targetPath: string, isDirectory: boolean): boolean {
-  if (process.platform === "win32") {
-    const res = spawnSync("icacls", [targetPath, "/deny", "*S-1-1-0:(R)"], { encoding: "utf8" });
-    if (res.status !== 0) return false;
-    const restore = (): void => {
-      spawnSync("icacls", [targetPath, "/remove:d", "*S-1-1-0"], { encoding: "utf8" });
-    };
-    try {
-      if (isDirectory) {
-        readdirSync(targetPath);
-      } else {
-        readFileSync(targetPath);
-      }
-      // Elevated Windows runners (e.g. SeBackupPrivilege) bypass read-deny ACLs like POSIX root.
-      restore();
-      return false;
-    } catch {
-      cleanups.push(restore);
-      return true;
-    }
-  }
-  if (typeof process.getuid === "function" && process.getuid() === 0) {
-    return false;
-  }
-  chmodSync(targetPath, 0o000);
-  cleanups.push(() => {
-    chmodSync(targetPath, isDirectory ? 0o700 : 0o600);
-  });
-  return true;
-}
-
-function linkDir(target: string, linkPath: string): void {
-  mkdirSync(dirname(linkPath), { recursive: true });
-  symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
-}
-
-function createSandbox(prefix = "cstacked-reconcile-"): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  sandboxes.push(dir);
-  return dir;
-}
-
-function createWorkspace(): { root: string; projectDir: string; homeDir: string } {
-  const root = createSandbox();
-  const projectDir = join(root, "project");
-  const homeDir = join(root, "home");
-  mkdirSync(projectDir, { recursive: true });
-  mkdirSync(homeDir, { recursive: true });
-  return { root, projectDir, homeDir };
-}
-
-function put(root: string, relativePath: string, contents: string | Buffer): void {
-  const destination = join(root, relativePath);
-  mkdirSync(dirname(destination), { recursive: true });
-  writeFileSync(destination, contents);
-}
+afterEach(cleanupWorkspaces);
 
 function readManifest(scopeAnchor: string): InstallationManifest {
   const manifestPath = join(scopeAnchor, CSTACKED_METADATA_DIRNAME, INSTALLATION_MANIFEST_FILENAME);
@@ -96,7 +32,7 @@ async function invokeCli(
   argv: readonly string[],
   overrides: Partial<CliOptions> & { packageRoot: string },
 ): Promise<{ code: number; stdout: string; stderr: string; projectDir: string; homeDir: string }> {
-  const workspace = overrides.cwd && overrides.homeDir ? null : createWorkspace();
+  const workspace = overrides.cwd && overrides.homeDir ? null : createWorkspace("cstacked-reconcile-");
   const projectDir = overrides.cwd ?? workspace!.projectDir;
   const homeDir = overrides.homeDir ?? workspace!.homeDir;
   let stdout = "";
@@ -655,28 +591,38 @@ test("observation and topology errors (symlink/junction ancestors, non-directory
   const unreadableFileWs = createWorkspace();
   const secretPath = join(unreadableFileWs.projectDir, ".agents", "skills", "tdd", "SKILL.md");
   put(unreadableFileWs.projectDir, ".agents/skills/tdd/SKILL.md", "# Unreadable TDD\n");
-  if (denyReadPermission(secretPath, false)) {
-    const unreadableFileRes = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
-      packageRoot: pkg,
-      cwd: unreadableFileWs.projectDir,
-      homeDir: unreadableFileWs.homeDir,
-    });
-    expect(unreadableFileRes.code).toBe(1);
-    expect(existsSync(join(unreadableFileWs.projectDir, ".agents", "skills", "focused-response"))).toBe(false);
-    expect(existsSync(join(unreadableFileWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+  const restoreSecret = denyReadPermission(secretPath, false);
+  if (restoreSecret) {
+    try {
+      const unreadableFileRes = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
+        packageRoot: pkg,
+        cwd: unreadableFileWs.projectDir,
+        homeDir: unreadableFileWs.homeDir,
+      });
+      expect(unreadableFileRes.code).toBe(1);
+      expect(existsSync(join(unreadableFileWs.projectDir, ".agents", "skills", "focused-response"))).toBe(false);
+      expect(existsSync(join(unreadableFileWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+    } finally {
+      restoreSecret();
+    }
   }
 
   const unreadableDirWs = createWorkspace();
   const lockedSkillsDir = join(unreadableDirWs.projectDir, ".agents", "skills");
   mkdirSync(lockedSkillsDir, { recursive: true });
-  if (denyReadPermission(lockedSkillsDir, true)) {
-    const unreadableDirRes = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
-      packageRoot: pkg,
-      cwd: unreadableDirWs.projectDir,
-      homeDir: unreadableDirWs.homeDir,
-    });
-    expect(unreadableDirRes.code).toBe(1);
-    expect(existsSync(join(unreadableDirWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+  const restoreSkillsDir = denyReadPermission(lockedSkillsDir, true);
+  if (restoreSkillsDir) {
+    try {
+      const unreadableDirRes = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
+        packageRoot: pkg,
+        cwd: unreadableDirWs.projectDir,
+        homeDir: unreadableDirWs.homeDir,
+      });
+      expect(unreadableDirRes.code).toBe(1);
+      expect(existsSync(join(unreadableDirWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+    } finally {
+      restoreSkillsDir();
+    }
   }
 
   // 10. Broken (dangling) ancestor symlink/junction at .agents -> rejected even with --force --yes.
@@ -708,15 +654,20 @@ test("observation and topology errors (symlink/junction ancestors, non-directory
   const unreadableSkillDirWs = createWorkspace();
   put(unreadableSkillDirWs.projectDir, ".agents/skills/tdd/SKILL.md", "# TDD\n");
   const lockedSkillDir = join(unreadableSkillDirWs.projectDir, ".agents", "skills", "tdd");
-  if (denyReadPermission(lockedSkillDir, true)) {
-    const res = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
-      packageRoot: pkg,
-      cwd: unreadableSkillDirWs.projectDir,
-      homeDir: unreadableSkillDirWs.homeDir,
-    });
-    expect(res.code).toBe(1);
-    expect(existsSync(join(unreadableSkillDirWs.projectDir, ".agents", "skills", "focused-response"))).toBe(false);
-    expect(existsSync(join(unreadableSkillDirWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+  const restoreSkillDir = denyReadPermission(lockedSkillDir, true);
+  if (restoreSkillDir) {
+    try {
+      const res = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
+        packageRoot: pkg,
+        cwd: unreadableSkillDirWs.projectDir,
+        homeDir: unreadableSkillDirWs.homeDir,
+      });
+      expect(res.code).toBe(1);
+      expect(existsSync(join(unreadableSkillDirWs.projectDir, ".agents", "skills", "focused-response"))).toBe(false);
+      expect(existsSync(join(unreadableSkillDirWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+    } finally {
+      restoreSkillDir();
+    }
   }
 
   const mixedLinkAndUnreadableWs = createWorkspace();
@@ -724,14 +675,19 @@ test("observation and topology errors (symlink/junction ancestors, non-directory
   const mixedSecret = join(mixedLinkAndUnreadableWs.projectDir, ".agents", "skills", "tdd", "SKILL.md");
   put(mixedLinkAndUnreadableWs.projectDir, ".agents/skills/tdd/SKILL.md", "# Secret\n");
   linkDir(mixedRef, join(mixedLinkAndUnreadableWs.projectDir, ".agents", "skills", "tdd", "linked"));
-  if (denyReadPermission(mixedSecret, false)) {
-    const res = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
-      packageRoot: pkg,
-      cwd: mixedLinkAndUnreadableWs.projectDir,
-      homeDir: mixedLinkAndUnreadableWs.homeDir,
-    });
-    expect(res.code).toBe(1);
-    expect(existsSync(join(mixedLinkAndUnreadableWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+  const restoreMixedSecret = denyReadPermission(mixedSecret, false);
+  if (restoreMixedSecret) {
+    try {
+      const res = await invokeCli(["install", "--agent", "universal", "--force", "--yes"], {
+        packageRoot: pkg,
+        cwd: mixedLinkAndUnreadableWs.projectDir,
+        homeDir: mixedLinkAndUnreadableWs.homeDir,
+      });
+      expect(res.code).toBe(1);
+      expect(existsSync(join(mixedLinkAndUnreadableWs.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+    } finally {
+      restoreMixedSecret();
+    }
   }
 });
 

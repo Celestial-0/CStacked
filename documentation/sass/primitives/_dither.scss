@@ -1,0 +1,92 @@
+/* ==================== DITHER RULES & FULL-BLEED BAYER BANDS ==================== */
+.dither-rule {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  background-image: url("images/dither-rule.svg");
+  background-repeat: repeat-x;
+  background-size: 16px 6px;
+  image-rendering: pixelated;
+}
+
+.dither-rule-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+}
+
+.dither-band {
+  position: relative;
+  width: 100%;
+  height: 48px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.dither-band-inner {
+  position: absolute;
+  inset: 0 -64px;
+  background-repeat: repeat-x;
+  background-size: 24px 48px;
+  image-rendering: pixelated;
+  will-change: transform;
+}
+
+.dither-band[data-dither-live="true"] .dither-band-inner {
+  opacity: 0;
+}
+
+.dither-band-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+}
+
+.dither-to-dark .dither-band-inner {
+  background-image: url("images/dither-to-dark.svg");
+}
+
+.dither-to-light .dither-band-inner {
+  background-image: url("images/dither-to-light.svg");
+}
+
+@media (max-width: 720px) {
+  .dither-band {
+    height: 36px;
+  }
+  .dither-band-inner {
+    background-size: 18px 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dither-band-canvas,
+  .dither-rule-canvas {
+    display: none !important;
+  }
+  .dither-band[data-dither-live="true"] .dither-band-inner {
+    opacity: 1 !important;
+  }
+  .dither-band-inner {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
+@media print {
+  .dither-band,
+  .dither-rule {
+    display: none !important;
+  }
+}

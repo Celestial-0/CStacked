@@ -1,0 +1,43 @@
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="{{ get_url(path='/') }}" aria-label="{{ s.home_aria }}">
+      <span class="brand-seal" aria-hidden="true">
+        {% include "partials/brand-seal.html" %}
+      </span>
+      <span class="brand-wordmark">{{ s.site_name }}</span>
+    </a>
+
+    <nav class="main-nav" id="main-nav" aria-label="{{ s.nav_aria }}">
+      {%- set cur = current_path | default(value="/") -%}
+      {%- for item in s.nav %}
+      {%- set is_cur = (item.id == "overview" and cur == "/") or (item.id == "skills" and cur is starting_with("/skills")) or (item.id == "cli" and cur is starting_with("/cli")) or (item.id == "docs" and cur is starting_with("/docs")) -%}
+      <a class="nav-link" href="{{ get_url(path=item.path) }}" data-nav="{{ item.id }}"{% if is_cur %} aria-current="page"{% endif %}>
+        <span class="tab-icon" aria-hidden="true">
+          <svg class="icon tab-icon-outline" aria-hidden="true"><use href="#i-{{ item.icon }}"/></svg>
+          <svg class="icon tab-icon-solid" aria-hidden="true"><use href="#i-{{ item.icon_fill }}"/></svg>
+        </span>
+        <span>{{ item.label }}</span>
+        {%- if item.count %}
+        <span class="nav-count">{{ item.count }}</span>
+        {%- endif %}
+      </a>
+      {%- endfor %}
+    </nav>
+
+    <div class="header-actions">
+      <button class="cmd-trigger" type="button" id="open-palette" aria-label="{{ s.search_aria }}" aria-keyshortcuts="Control+K Meta+K">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="cmd-text">{{ s.search_placeholder_btn }}</span>
+        <kbd class="kbd" id="palette-shortcut">{{ s.shortcut_win }}</kbd>
+      </button>
+      <a class="version-link" href="{{ s.version_url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ s.version_aria }}">
+        <span>{{ s.version_label }}</span>
+        <svg class="icon icon-12" aria-hidden="true"><use href="#i-external-12"/></svg>
+      </a>
+      <button class="mobile-menu-btn" type="button" id="mobile-menu-btn" aria-label="{{ s.mobile_menu_open_aria }}" aria-expanded="false" aria-controls="main-nav">
+        <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="scroll-meter" aria-hidden="true"><div class="scroll-meter-fill" id="scroll-meter-fill"><span class="scroll-meter-cap"></span></div></div>
+</header>

@@ -1,51 +1,82 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { CANONICAL_CSTACKED_SKILLS, hashSkillTree } from "../cli/core/inventory/index.ts";
-import { expectedNpmInventory } from "../scripts/release/archive.ts";
+import { cpSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CANONICAL_CSTACKED_SKILLS } from "../cli/core/inventory/index.ts";
+import { assertPackageManifest, expectedNpmInventory } from "../scripts/release/archive.ts";
+import {
+  cleanupWorkspaces,
+  cleanSubprocessEnv,
+  createSandbox,
+  createWorkspace,
+  put as writeFixture,
+  readRepoVersion,
+  repoRoot,
+} from "./helpers/cli-workspace.ts";
 import {
   CLI_BUILD_DIR_NAME,
   CLI_BUNDLE_FILENAME,
   CLI_BUNDLE_RELATIVE_PATH,
   CLI_ENTRY_RELATIVE_PATH,
+  CLI_LICENSE_BANNER,
   POSIX_NODE_SHEBANG,
   assertValidCliBundle,
   buildCliBundle,
   validateCliBundleSource,
 } from "../scripts/build-cli.ts";
 
-const repoRoot = dirname(import.meta.dirname);
-const sandboxes: string[] = [];
+const CANONICAL_AUTHOR_NAME = "Yash Kumar Singh (Celestial-0)";
+const CANONICAL_COPYRIGHT_LINE = `Copyright (c) 2026 ${CANONICAL_AUTHOR_NAME}`;
+const CANONICAL_SKILL_NOTICE = [
+  "# CStacked attribution",
+  "",
+  CANONICAL_COPYRIGHT_LINE,
+  "",
+  "This skill and its bundled written references are part of",
+  "[CStacked](https://github.com/Celestial-0/CStacked) by **Yash Kumar Singh",
+  "(Celestial-0)** and are licensed under",
+  "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).",
+  "",
+  "When sharing or adapting this skill, retain this notice, credit CStacked and",
+  "Yash Kumar Singh (Celestial-0), link to the license, and indicate changes.",
+  "",
+].join("\n");
+const CANONICAL_ADAPTER_NOTICE = [
+  "# CStacked adapter attribution",
+  "",
+  CANONICAL_COPYRIGHT_LINE,
+  "",
+  "The CStacked adapter documentation and configuration examples in this",
+  "directory are written content from",
+  "[CStacked](https://github.com/Celestial-0/CStacked) by **Yash Kumar Singh",
+  "(Celestial-0)** and are licensed under",
+  "[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).",
+  "",
+  "When sharing or adapting an adapter, retain this notice, credit CStacked and",
+  "Yash Kumar Singh (Celestial-0), link to the license, and indicate changes.",
+  "",
+].join("\n");
+const STALE_ATTRIBUTION_PATTERNS: readonly RegExp[] = [
+  /Copyright \(c\) 2026 Celestial-0\b/,
+  /CStacked by Celestial-0\b/,
+  /by \*\*Celestial-0\*\*/,
+  /credit CStacked and\s+Celestial-0\b/,
+  /credit to Celestial-0\b/,
+  /by Celestial-0\./,
+];
 
-afterEach(() => {
-  for (const dir of sandboxes.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function createSandbox(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  sandboxes.push(dir);
-  return dir;
-}
-
-function writeFixture(root: string, relativePath: string, content: string): void {
-  const fullPath = join(root, relativePath);
-  mkdirSync(dirname(fullPath), { recursive: true });
-  writeFileSync(fullPath, content, "utf8");
-}
+afterEach(cleanupWorkspaces);
 
 function readRepoFile(relativePath: string): string {
   return readFileSync(join(repoRoot, relativePath), "utf8");
 }
 
-test("package.json declares 0.0.2 metadata, split MIT and CC-BY-4.0 license, Node >=24.24.0, cstacked bin, zero runtime deps, and explicit dist/cstacked.mjs allowlist", () => {
+test("package.json declares valid release metadata, canonical author, build command, and explicit public files", () => {
   const pkg = JSON.parse(readRepoFile("package.json")) as {
     name?: string;
     private?: boolean;
     version?: string;
+    author?: unknown;
     license?: string;
     engines?: Record<string, string>;
     bin?: Record<string, string>;
@@ -56,59 +87,85 @@ test("package.json declares 0.0.2 metadata, split MIT and CC-BY-4.0 license, Nod
     peerDependencies?: Record<string, string>;
   };
 
-  expect(pkg.name).toBe("cstacked");
-  expect(pkg.private).toBe(false);
-  expect(pkg.version).toBe("0.0.2");
-  expect(pkg.license).toBe("(MIT AND CC-BY-4.0)");
-  expect(pkg.engines).toEqual({ node: ">=24.24.0" });
-  expect(pkg.bin).toEqual({ cstacked: "dist/cstacked.mjs" });
-
-  expect(pkg.dependencies).toBeUndefined();
-  expect(pkg.optionalDependencies).toBeUndefined();
-  expect(pkg.peerDependencies).toBeUndefined();
-
+  expect(() => assertPackageManifest(pkg)).not.toThrow();
+  expect(pkg.author).toEqual({
+    name: CANONICAL_AUTHOR_NAME,
+    email: "yashkumarsingh.work@gmail.com",
+    url: "https://github.com/Celestial-0",
+  });
   expect(Array.isArray(pkg.files)).toBe(true);
   expect(pkg.files).toContain("dist/cstacked.mjs");
   expect(pkg.files).toContain("LICENSE.md");
   expect(pkg.files).toContain("NOTICE.md");
   expect(pkg.files).toContain("README.md");
   expect(pkg.files).toContain("adapters/README.md");
+  expect(pkg.files).toContain("adapters/NOTICE.md");
   expect(pkg.files?.some((entry) => entry.includes("*"))).toBe(false);
 
   expect(pkg.scripts?.build).toBe("bun scripts/build-cli.ts");
 });
 
-test("split licensing and reference-only adapter documentation are reflected in LICENSE.md, NOTICE.md, README.md, adapters/README.md, and .gitignore", () => {
+test("split licensing and uniform attribution are reflected in LICENSE.md, NOTICE.md, README.md, adapters/, all 34 skill NOTICE.md files, and .gitignore", () => {
   const licenseMd = readRepoFile("LICENSE.md");
+  expect(licenseMd).not.toContain("\r");
   expect(licenseMd).toContain("(MIT AND CC-BY-4.0)");
   expect(licenseMd).toContain("CC BY 4.0");
   expect(licenseMd).toContain("MIT License");
   expect(licenseMd).toContain("dist/cstacked.mjs");
+  expect(licenseMd).toContain(CANONICAL_COPYRIGHT_LINE);
+  expect(licenseMd).toContain(`> ${CANONICAL_COPYRIGHT_LINE}`);
+  expect(licenseMd).toContain("[CStacked](https://github.com/Celestial-0/CStacked)");
   expect(licenseMd).toMatch(/CLI executable/i);
   expect(licenseMd).toMatch(/TypeScript/i);
   expect(licenseMd).toMatch(/repository tooling/i);
   expect(licenseMd).not.toMatch(/tooling in\s+the source repository are licensed under the MIT License/i);
 
   const noticeMd = readRepoFile("NOTICE.md");
+  expect(noticeMd).not.toContain("\r");
+  expect(noticeMd).toContain(CANONICAL_COPYRIGHT_LINE);
+  expect(noticeMd).toContain(`**${CANONICAL_AUTHOR_NAME}**`);
+  expect(noticeMd).toContain("[CStacked](https://github.com/Celestial-0/CStacked)");
   expect(noticeMd).toContain("CC BY");
   expect(noticeMd).toContain("MIT");
   expect(noticeMd).toContain("dist/cstacked.mjs");
 
   const readmeMd = readRepoFile("README.md");
-  expect(readmeMd).toContain("0.0.2");
-  expect(readmeMd).not.toContain("cstacked@0.0.1");
-  expect(readmeMd).not.toContain("cstacked-0.0.1.tgz");
+  expect(readmeMd).not.toContain("\r");
+  expect(readmeMd).toContain(readRepoVersion());
   expect(readmeMd).toContain("bunx cstacked install");
   expect(readmeMd).toContain("npx cstacked install");
   expect(readmeMd).toContain("bunx skills add Celestial-0/CStacked");
   expect(readmeMd).toContain("Node >= 24.24.0");
   expect(readmeMd).toContain("MIT");
   expect(readmeMd).toContain("CC BY 4.0");
+  expect(readmeMd).toContain("[CStacked](https://github.com/Celestial-0/CStacked)");
+  expect(readmeMd).toMatch(/Yash Kumar\s+Singh\s+\(Celestial-0\)/);
   expect(readmeMd).toMatch(/reference-only/i);
   expect(readmeMd).toContain("adapters/");
 
+  const adaptersNotice = readRepoFile("adapters/NOTICE.md");
+  expect(adaptersNotice).toBe(CANONICAL_ADAPTER_NOTICE);
+
+  for (const [label, content] of [
+    ["LICENSE.md", licenseMd],
+    ["NOTICE.md", noticeMd],
+    ["README.md", readmeMd],
+    ["adapters/NOTICE.md", adaptersNotice],
+  ] as const) {
+    for (const stalePattern of STALE_ATTRIBUTION_PATTERNS) {
+      expect(content, `${label} matched stale attribution pattern ${stalePattern}`).not.toMatch(stalePattern);
+    }
+  }
+
+  for (const skill of CANONICAL_CSTACKED_SKILLS) {
+    const skillNoticePath = `${skill.sourceRoot}/NOTICE.md`;
+    const skillNoticeBytes = readFileSync(join(repoRoot, skillNoticePath));
+    expect(skillNoticeBytes.includes(0x0d), `${skillNoticePath} must use LF line endings`).toBe(false);
+    expect(skillNoticeBytes.toString("utf8"), `${skillNoticePath} drifted from canonical notice`).toBe(CANONICAL_SKILL_NOTICE);
+  }
+
   const adaptersReadme = readRepoFile("adapters/README.md");
-  expect(adaptersReadme).toContain("0.0.2");
+  expect(adaptersReadme).toContain(readRepoVersion());
   expect(adaptersReadme).toMatch(/reference-only/i);
   expect(adaptersReadme).toMatch(/cstacked install/i);
 
@@ -221,10 +278,15 @@ test.each(['(import.meta)["main"]', "import.meta.main"])(
 test("buildCliBundle cleans stale output files, normalizes Windows CRLF to LF with POSIX shebang, and rejects invalid synthetic bundles", async () => {
   const sandbox = createSandbox("cstacked-build-clean-");
   const outDir = join(sandbox, "dist");
+  writeFixture(
+    sandbox,
+    "cli/main.ts",
+    '#!/usr/bin/env bun\r\nimport { join } from "node:path";\r\nconsole.log(join("a", "b"));\r\n',
+  );
   writeFixture(outDir, "stale.mjs", "console.log('stale');\n");
   writeFixture(outDir, "nested/junk.txt", "stale\n");
 
-  const built = await buildCliBundle({ packageRoot: repoRoot, outDir });
+  const built = await buildCliBundle({ packageRoot: sandbox, outDir });
   expect(built.outDir).toBe(outDir);
   expect(built.outFile).toBe(join(outDir, CLI_BUNDLE_FILENAME));
   expect(built.relativePath).toBe(CLI_BUNDLE_RELATIVE_PATH);
@@ -236,21 +298,8 @@ test("buildCliBundle cleans stale output files, normalizes Windows CRLF to LF wi
   const rawBytes = readFileSync(built.outFile);
   expect(rawBytes.includes(0x0d)).toBe(false);
   const text = rawBytes.toString("utf8");
-  expect(text.startsWith(POSIX_NODE_SHEBANG)).toBe(true);
+  expect(text.startsWith(`${POSIX_NODE_SHEBANG}${CLI_LICENSE_BANNER}`)).toBe(true);
   expect(validateCliBundleSource(text).ok).toBe(true);
-
-  // Synthetic CRLF TypeScript source still produces LF-only bundle with POSIX shebang.
-  const crlfPkg = createSandbox("cstacked-build-crlf-");
-  writeFixture(
-    crlfPkg,
-    "cli/main.ts",
-    '#!/usr/bin/env bun\r\nimport { join } from "node:path";\r\nconsole.log(join("a", "b"));\r\n',
-  );
-  const crlfOutDir = join(crlfPkg, "dist");
-  const crlfBuilt = await buildCliBundle({ packageRoot: crlfPkg, outDir: crlfOutDir });
-  const crlfBytes = readFileSync(crlfBuilt.outFile);
-  expect(crlfBytes.includes(0x0d)).toBe(false);
-  expect(crlfBytes.toString("utf8").startsWith(POSIX_NODE_SHEBANG)).toBe(true);
 
   // Synthetic entry referencing Bun runtime fails validation and writes no bundle.
   const badPkg = createSandbox("cstacked-build-bad-");
@@ -266,16 +315,7 @@ test("expectedNpmInventory allows dist/cstacked.mjs on clean checkouts, enforces
 
   const sandbox = createSandbox("cstacked-inventory-dist-");
   const pkgFiles = ["README.md", "adapters/README.md", CLI_BUNDLE_RELATIVE_PATH, ...CANONICAL_CSTACKED_SKILLS.map((skill) => skill.entrypoint)];
-  const baseManifest = {
-    name: "cstacked",
-    version: "0.0.2",
-    private: false,
-    license: "(MIT AND CC-BY-4.0)",
-    engines: { node: ">=24.24.0" },
-    bin: { cstacked: CLI_BUNDLE_RELATIVE_PATH },
-    publishConfig: { access: "public", registry: "https://registry.npmjs.org/" },
-    repository: { type: "git", url: "git+https://github.com/Celestial-0/CStacked.git" },
-  };
+  const baseManifest = JSON.parse(readRepoFile("package.json"));
   writeFixture(
     sandbox,
     "package.json",
@@ -299,215 +339,71 @@ test("expectedNpmInventory allows dist/cstacked.mjs on clean checkouts, enforces
   expect(() => expectedNpmInventory(sandbox)).toThrow("invalid public allowlist entry: dist/extra.mjs");
 });
 
-test("standalone Node and Bun bundles preserve bundled flags, strict diagnostics, and protected maintenance exits", async () => {
-  const fixture = createSandbox("cstacked-adapter-bundle-");
-  writeFixture(fixture, "package.json", JSON.stringify({ name: "cstacked", version: "1.2.3" }));
+test("bun run build emits an isolated standalone bundle with working Node and Bun entrypoints", () => {
+  const fixture = createSandbox("cstacked-bundle-checkout-");
+  writeFixture(fixture, "package.json", readRepoFile("package.json"));
   writeFixture(fixture, "skills/engineering/alpha/SKILL.md", "# Alpha\n");
-  const bundle = await buildCliBundle({ packageRoot: repoRoot, outDir: join(fixture, "dist") });
-  expect(bundle.imports).toContain("node:util");
+  cpSync(join(repoRoot, "cli"), join(fixture, "cli"), { recursive: true });
+  for (const script of ["build-cli.ts", "release/contract.ts"]) {
+    writeFixture(fixture, `scripts/${script}`, readRepoFile(`scripts/${script}`));
+  }
+  const buildRun = spawnSync(process.execPath, ["run", "build"], {
+    cwd: fixture,
+    env: cleanSubprocessEnv(),
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  if (buildRun.error) throw buildRun.error;
+  expect(buildRun.status).toBe(0);
+  expect(buildRun.stdout).toContain(CLI_BUNDLE_RELATIVE_PATH);
+  expect(readdirSync(join(fixture, CLI_BUILD_DIR_NAME))).toEqual([CLI_BUNDLE_FILENAME]);
+  const builtFile = join(fixture, CLI_BUNDLE_RELATIVE_PATH);
+  const source = readFileSync(builtFile, "utf8");
+  expect(source.startsWith(`${POSIX_NODE_SHEBANG}${CLI_LICENSE_BANNER}`)).toBe(true);
+  expect(source).toContain(CANONICAL_COPYRIGHT_LINE);
+  expect(source).toContain("SPDX-License-Identifier: MIT");
+  expect(assertValidCliBundle(source).imports).toContain("node:util");
 
-  for (const runtime of ["node", process.execPath]) {
-    const root = createSandbox("cstacked-adapter-consumer-");
-    const projectDir = join(root, "project");
-    const homeDir = join(root, "home");
-    mkdirSync(projectDir);
-    mkdirSync(homeDir);
-    const invoke = (args: readonly string[]) => {
-      const result = spawnSync(runtime, [bundle.outFile, ...args], {
-        cwd: projectDir,
-        env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir, CLAUDE_CONFIG_DIR: join(homeDir, ".claude") },
-        encoding: "utf8",
-        timeout: 20000,
-      });
+  // Exhaustive argument cases live in cli-adapter; full packed workflows live in release-artifact.
+  for (const [label, runtime] of [["node", "node"], ["bun", process.execPath]] as const) {
+    const { projectDir, homeDir } = createWorkspace(`cstacked-bundle-${label}-`);
+    const env = cleanSubprocessEnv({
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      XDG_CONFIG_HOME: join(homeDir, ".config"),
+      CLAUDE_CONFIG_DIR: join(homeDir, ".claude"),
+      CODEX_HOME: join(homeDir, ".codex"),
+      NO_COLOR: "1",
+    });
+    const invoke = (args: string[]) => {
+      const result = spawnSync(runtime, [builtFile, ...args], { cwd: projectDir, env, encoding: "utf8", timeout: 20000 });
       if (result.error) throw result.error;
       return result;
     };
-    expect(invoke(["list"]).stdout).toContain("CStacked skills (1):");
-    for (const args of [
-      ["list", "--help", "--unknown"],
-      ["--help", "extra"],
-      ["--version", "extra"],
-      ["install", "-gyq"],
-      ["install", "--dir", "--yes"],
-      ["status", "-gy"],
-      ["restore", "-s"],
-      ["uninstall", "--force=true"],
-      ["install", "-gd", "custom"],
-      ["status", "--", "extra"],
-    ]) {
-      const invalid = invoke(args);
-      expect(invalid.status).toBe(2);
-      expect(invalid.stdout).toBe("");
-      expect(invalid.stderr).toContain("Error:");
-    }
+    const version = invoke(["--version"]);
+    expect(version.status).toBe(0);
+    expect(version.stderr).toBe("");
+    expect(version.stdout.trim()).toBe(`cstacked ${readRepoVersion()}`);
+
+    const listed = invoke(["list"]);
+    expect(listed.status).toBe(0);
+    expect(listed.stderr).toBe("");
+    expect(listed.stdout).toContain("CStacked skills (1):");
+    expect(listed.stdout).toContain("alpha");
     expect(readdirSync(projectDir)).toEqual([]);
+    expect(readdirSync(homeDir).filter((entry) => !(label === "bun" && entry === ".bun"))).toEqual([]);
+
+    const invalid = invoke(["list", "--help", "--unknown"]);
+    expect(invalid.status).toBe(2);
+    expect(invalid.stdout).toBe("");
+    expect(invalid.stderr).toContain("Error:");
 
     const installed = invoke(["install", "-gya", "codex", "-salpha"]);
     expect(installed.status).toBe(0);
     expect(installed.stderr).toBe("");
     expect(installed.stdout).toContain("1 installed");
-    const status = invoke(["status", "-gs", "alpha"]);
-    expect(status.status).toBe(0);
-    expect(status.stdout).toContain("1 clean");
-    const skillFile = join(homeDir, ".agents/skills/alpha/SKILL.md");
-    writeFileSync(skillFile, "# Local edit\n");
-    const refused = invoke(["restore", "-gy", "-salpha"]);
-    expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain("--force");
-    expect(readFileSync(skillFile, "utf8")).toBe("# Local edit\n");
-    const restored = invoke(["restore", "-gfy", "-salpha"]);
-    expect(restored.status).toBe(0);
-    expect(restored.stdout).toContain("1 restored");
-    expect(readFileSync(skillFile, "utf8")).toBe("# Alpha\n");
-    const uninstalled = invoke(["uninstall", "-gy", "-salpha"]);
-    expect(uninstalled.status).toBe(0);
-    expect(uninstalled.stdout).toContain("1 removed");
-    expect(invoke(["status", "-gsalpha"]).stdout).toContain("No CStacked skill placements found.");
+    expect(readFileSync(join(homeDir, ".agents/skills/alpha/SKILL.md"), "utf8")).toBe("# Alpha\n");
     expect(readdirSync(projectDir)).toEqual([]);
   }
-}, 20000);
-
-test("bun run build emits gitignored dist/cstacked.mjs that executes cleanly under both Node and Bun", () => {
-  const distDir = join(repoRoot, CLI_BUILD_DIR_NAME);
-  const builtFile = join(repoRoot, CLI_BUNDLE_RELATIVE_PATH);
-  const hadDistBefore = existsSync(distDir);
-
-  try {
-    const buildRun = spawnSync(process.execPath, ["run", "build"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 30000,
-    });
-    if (buildRun.error) throw buildRun.error;
-    expect(buildRun.status).toBe(0);
-    expect(buildRun.stdout).toContain("dist/cstacked.mjs");
-
-    expect(readdirSync(distDir)).toEqual([CLI_BUNDLE_FILENAME]);
-    const rawBytes = readFileSync(builtFile);
-    expect(rawBytes.includes(0x0d)).toBe(false);
-    const source = rawBytes.toString("utf8");
-    const validation = validateCliBundleSource(source);
-    expect(validation.ok).toBe(true);
-    expect(validation.errors).toEqual([]);
-    expect(validation.imports.length).toBeGreaterThan(0);
-    expect(validation.imports.every((spec) => spec.startsWith("node:"))).toBe(true);
-
-    // Build output directory must be gitignored and leave git status clean for dist/.
-    const ignoreCheck = spawnSync("git", ["check-ignore", "-q", CLI_BUNDLE_RELATIVE_PATH], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 15000,
-    });
-    if (ignoreCheck.error) throw ignoreCheck.error;
-    expect(ignoreCheck.status).toBe(0);
-
-    const distStatus = spawnSync("git", ["status", "--porcelain", "--", CLI_BUILD_DIR_NAME], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      timeout: 15000,
-    });
-    if (distStatus.error) throw distStatus.error;
-    expect(distStatus.status).toBe(0);
-    expect(distStatus.stdout.trim()).toBe("");
-
-    // Execute built dist/cstacked.mjs directly under both Node and Bun.
-    const runtimes: readonly [string, string][] = [
-      ["node", "node"],
-      ["bun", process.execPath],
-    ];
-
-    for (const [label, runtimeBin] of runtimes) {
-      const workspace = createSandbox(`cstacked-exec-${label}-`);
-      const projectDir = join(workspace, "project");
-      const homeDir = join(workspace, "home");
-      mkdirSync(projectDir, { recursive: true });
-      mkdirSync(homeDir, { recursive: true });
-
-      const isolatedEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        HOME: homeDir,
-        USERPROFILE: homeDir,
-        XDG_CONFIG_HOME: join(homeDir, ".config"),
-        CLAUDE_CONFIG_DIR: join(homeDir, ".claude"),
-        CODEX_HOME: join(homeDir, ".codex"),
-        NO_COLOR: "1",
-      };
-
-      const versionRun = spawnSync(runtimeBin, [builtFile, "--version"], {
-        cwd: projectDir,
-        env: isolatedEnv,
-        encoding: "utf8",
-        timeout: 30000,
-      });
-      if (versionRun.error) throw versionRun.error;
-      expect(versionRun.status).toBe(0);
-      expect(versionRun.stderr).toBe("");
-      expect(versionRun.stdout.trim()).toBe("cstacked 0.0.2");
-
-      const listRun = spawnSync(runtimeBin, [builtFile, "list"], {
-        cwd: projectDir,
-        env: isolatedEnv,
-        encoding: "utf8",
-        timeout: 30000,
-      });
-      if (listRun.error) throw listRun.error;
-      expect(listRun.status).toBe(0);
-      expect(listRun.stderr).toBe("");
-      expect(listRun.stdout).toContain("CStacked skills (34):");
-      expect(listRun.stdout).toContain("engineering (30):");
-      expect(listRun.stdout).toContain("communication (1):");
-      expect(listRun.stdout).toContain("root (3):");
-      for (const skill of CANONICAL_CSTACKED_SKILLS) {
-        expect(listRun.stdout).toContain(skill.id);
-      }
-      expect(readdirSync(projectDir)).toEqual([]);
-      expect(readdirSync(homeDir).filter((entry) => !(label === "bun" && entry === ".bun"))).toEqual([]);
-
-      const installRun = spawnSync(runtimeBin, [builtFile, "install", "--yes"], {
-        cwd: projectDir,
-        env: isolatedEnv,
-        encoding: "utf8",
-        timeout: 30000,
-      });
-      if (installRun.error) throw installRun.error;
-      expect(installRun.status).toBe(0);
-      expect(installRun.stderr).toBe("");
-      expect(installRun.stdout).toContain("Installed 34 CStacked skill(s)");
-      expect(installRun.stdout).toContain("v0.0.2");
-
-      const installedSkillsDir = join(projectDir, ".agents", "skills");
-      expect(readdirSync(installedSkillsDir).sort()).toEqual(
-        CANONICAL_CSTACKED_SKILLS.map((skill) => skill.id).sort(),
-      );
-      for (const skill of CANONICAL_CSTACKED_SKILLS) {
-        expect(hashSkillTree(join(installedSkillsDir, skill.id))).toBe(
-          hashSkillTree(join(repoRoot, skill.sourceRoot)),
-        );
-      }
-
-      const manifest = JSON.parse(
-        readFileSync(join(projectDir, ".cstacked", "installation-manifest.json"), "utf8"),
-      ) as { scope: string; placements: Array<{ packageVersion: string }> };
-      expect(manifest.scope).toBe("project");
-      expect(manifest.placements).toHaveLength(34);
-      expect(manifest.placements.every((p) => p.packageVersion === "0.0.2")).toBe(true);
-      expect(readdirSync(homeDir).filter((entry) => !(label === "bun" && entry === ".bun"))).toEqual([]);
-
-      const usageRun = spawnSync(runtimeBin, [builtFile, "unknown-subcommand"], {
-        cwd: projectDir,
-        env: isolatedEnv,
-        encoding: "utf8",
-        timeout: 30000,
-      });
-      if (usageRun.error) throw usageRun.error;
-      expect(usageRun.status).toBe(2);
-      expect(usageRun.stderr).toContain("unknown-subcommand");
-    }
-  } finally {
-    if (!hadDistBefore) {
-      rmSync(distDir, { recursive: true, force: true });
-    }
-  }
-}, 60000);
-
+}, 30000);
 

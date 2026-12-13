@@ -1,0 +1,22 @@
+/* ==================== AUTHORITY CALLOUT PRIMITIVE ==================== */
+.authority-callout {
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--brass-border);
+  background: var(--brass-tint);
+  color: var(--brass);
+  font-size: 13px;
+  line-height: 1.48;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.authority-callout strong {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 3px;
+}

@@ -1,0 +1,43 @@
+{%- set lg = section.extra.ledger -%}
+<section class="editorial-section container" aria-labelledby="ledger-title" data-reveal>
+  <div class="section-header">
+    <h2 class="section-title" id="ledger-title">{{ lg.title }}</h2>
+    <p class="section-desc">{{ lg.desc }}</p>
+  </div>
+
+  <div class="visual-split">
+    <figure class="photo-plate" data-parallax="plate" data-hud-base="{{ lg.plate_hud }}" data-hud-algo="{{ lg.plate_algo }}">
+      <div class="plate-topbar">
+        <span class="plate-title-tag"><svg class="icon icon-12" aria-hidden="true"><use href="#i-plate-12"/></svg><span>{{ lg.plate_tag }}</span></span>
+        <span class="plate-hud">{{ lg.plate_hud }}</span>
+      </div>
+      <div class="photo-plate-media">
+        <img class="plate-art-img" src="{{ get_url(path=lg.plate_img) }}" alt="{{ lg.plate_alt }}" width="{{ lg.plate_width }}" height="{{ lg.plate_height }}" decoding="async">
+        <span class="plate-reticle" aria-hidden="true"></span>
+      </div>
+      <figcaption>
+        <span>{{ lg.plate_caption }}</span>
+        <a href="{{ get_url(path=lg.plate_link_path) }}"><span>{{ lg.plate_link_label }}</span><svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg></a>
+      </figcaption>
+    </figure>
+
+    <div class="ledger-wrap" data-parallax-col="1">
+      {%- for row in lg.rows %}
+      <div class="ledger-row{% if row.accent %} is-{{ row.accent }}-accent{% endif %}" data-reveal-item style="--stagger:{{ row.stagger }}">
+        <div class="ledger-stage-col">
+          <span class="phase-glyph{% if row.accent %} is-{{ row.accent }}{% endif %}" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-{{ row.icon }}"/></svg></span>
+          <div>
+            <div class="ledger-stage">{{ row.stage }}</div>
+            <p class="ledger-copy">{{ row.copy }}</p>
+          </div>
+        </div>
+        <div class="ledger-skills">
+          {%- for chip in row.chips %}
+          <a class="skill-chip-link{% if chip.tone %} is-{{ chip.tone }}-chip{% endif %}" href="{{ get_url(path='/skills/' ~ chip.id ~ '/') }}"><span>{{ chip.id }}</span><svg class="icon icon-12" aria-hidden="true"><use href="#i-{{ chip.icon }}"/></svg></a>
+          {%- endfor %}
+        </div>
+      </div>
+      {%- endfor %}
+    </div>
+  </div>
+</section>

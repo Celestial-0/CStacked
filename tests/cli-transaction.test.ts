@@ -1,21 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 import {
-  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
   statSync,
-  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { hashSkillTree } from "../cli/core/inventory/index.ts";
 import {
@@ -26,84 +22,24 @@ import {
   type InstallationManifest,
 } from "../cli/index.ts";
 import { runCli, type CliOptions } from "../cli/cli.ts";
+import {
+  cleanSubprocessEnv,
+  cleanupWorkspaces,
+  createSandbox,
+  createWorkspace,
+  denyWritePermission,
+  linkDir,
+  put,
+  repoRoot,
+} from "./helpers/cli-workspace.ts";
 
 // Schema v1 storage paths are observable contracts, independent of engine constants.
 const CSTACKED_BACKUPS_DIRNAME = "backups";
 const CSTACKED_METADATA_DIRNAME = ".cstacked";
 const CSTACKED_STAGING_DIRNAME = "staging";
 const INSTALLATION_MANIFEST_FILENAME = "installation-manifest.json";
-const repoRoot = dirname(import.meta.dirname);
 
-const sandboxes: string[] = [];
-const cleanups: Array<() => void> = [];
-
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    try {
-      cleanup();
-    } catch {
-      // Best-effort permission restoration before removing sandboxes.
-    }
-  }
-  for (const dir of sandboxes.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function createSandbox(prefix = "cstacked-tx-"): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  sandboxes.push(dir);
-  return dir;
-}
-
-function createWorkspace(): { root: string; projectDir: string; homeDir: string } {
-  const root = createSandbox();
-  const projectDir = join(root, "project");
-  const homeDir = join(root, "home");
-  mkdirSync(projectDir, { recursive: true });
-  mkdirSync(homeDir, { recursive: true });
-  return { root, projectDir, homeDir };
-}
-
-function put(root: string, relativePath: string, contents: string | Buffer): void {
-  const destination = join(root, relativePath);
-  mkdirSync(dirname(destination), { recursive: true });
-  writeFileSync(destination, contents);
-}
-
-function linkDir(target: string, linkPath: string): void {
-  mkdirSync(dirname(linkPath), { recursive: true });
-  symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
-}
-
-function denyWritePermissionOnDir(dirPath: string): boolean {
-  if (process.platform === "win32") {
-    const res = spawnSync("icacls", [dirPath, "/deny", "*S-1-1-0:(W,DC,AD,WD)"], { encoding: "utf8" });
-    if (res.status !== 0) return false;
-    const restore = (): void => {
-      spawnSync("icacls", [dirPath, "/remove:d", "*S-1-1-0"], { encoding: "utf8" });
-    };
-    const probeDir = join(dirPath, ".cstacked-perm-probe");
-    try {
-      mkdirSync(probeDir);
-      rmSync(probeDir, { recursive: true, force: true });
-      // Elevated Windows runners (e.g. SeRestorePrivilege) bypass write-deny ACLs like POSIX root.
-      restore();
-      return false;
-    } catch {
-      cleanups.push(restore);
-      return true;
-    }
-  }
-  if (typeof process.getuid === "function" && process.getuid() === 0) {
-    return false;
-  }
-  chmodSync(dirPath, 0o555);
-  cleanups.push(() => {
-    chmodSync(dirPath, 0o700);
-  });
-  return true;
-}
+afterEach(cleanupWorkspaces);
 
 function readManifest(scopeAnchor: string): InstallationManifest {
   const manifestPath = join(scopeAnchor, CSTACKED_METADATA_DIRNAME, INSTALLATION_MANIFEST_FILENAME);
@@ -114,7 +50,7 @@ async function invokeCli(
   argv: readonly string[],
   overrides: Partial<CliOptions> & { packageRoot: string },
 ): Promise<{ code: number; stdout: string; stderr: string; projectDir: string; homeDir: string }> {
-  const workspace = overrides.cwd && overrides.homeDir ? null : createWorkspace();
+  const workspace = overrides.cwd && overrides.homeDir ? null : createWorkspace("cstacked-tx-");
   const projectDir = overrides.cwd ?? workspace!.projectDir;
   const homeDir = overrides.homeDir ?? workspace!.homeDir;
   let stdout = "";
@@ -600,25 +536,29 @@ test("rolls back moved backups in reverse order and removes newly created empty 
   });
   const claudeSkillsDir = join(wsPerm.projectDir, ".claude", "skills");
   mkdirSync(claudeSkillsDir, { recursive: true });
-  const locked = denyWritePermissionOnDir(claudeSkillsDir);
+  const restorePerm = denyWritePermission(claudeSkillsDir);
   if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() !== 0) {
-    expect(locked).toBe(true);
+    expect(restorePerm).not.toBeNull();
   }
-  if (locked) {
-    const permFail = await invokeCli(["install", "--agent", "universal", "--agent", "claude-code"], {
-      packageRoot: pkgV2,
-      cwd: wsPerm.projectDir,
-      homeDir: wsPerm.homeDir,
-    });
-    expect(permFail.code).toBe(1);
-    expect(hashSkillTree(join(wsPerm.projectDir, ".agents/skills/tdd"))).toBe(tddV1Digest);
-    expect(hashSkillTree(join(wsPerm.projectDir, ".agents/skills/edit-prose"))).toBe(editV1Digest);
-    expect(hashSkillTree(join(wsPerm.projectDir, ".agents/skills/focused-response"))).toBe(focusedV1Digest);
-    expect(readManifest(wsPerm.projectDir).placements.every((p) => p.packageVersion === "0.0.1")).toBe(true);
-    expect(existsSync(join(wsPerm.projectDir, CSTACKED_METADATA_DIRNAME, CSTACKED_STAGING_DIRNAME))).toBe(false);
-    expect(existsSync(join(wsPerm.projectDir, CSTACKED_METADATA_DIRNAME, CSTACKED_BACKUPS_DIRNAME))).toBe(false);
-    expect(readdirSync(join(wsPerm.projectDir, ".agents")).filter((name) => name.startsWith(".cstacked-staging-"))).toEqual([]);
-    expect(readdirSync(join(wsPerm.projectDir, ".claude")).filter((name) => name.startsWith(".cstacked-staging-"))).toEqual([]);
+  if (restorePerm) {
+    try {
+      const permFail = await invokeCli(["install", "--agent", "universal", "--agent", "claude-code"], {
+        packageRoot: pkgV2,
+        cwd: wsPerm.projectDir,
+        homeDir: wsPerm.homeDir,
+      });
+      expect(permFail.code).toBe(1);
+      expect(hashSkillTree(join(wsPerm.projectDir, ".agents/skills/tdd"))).toBe(tddV1Digest);
+      expect(hashSkillTree(join(wsPerm.projectDir, ".agents/skills/edit-prose"))).toBe(editV1Digest);
+      expect(hashSkillTree(join(wsPerm.projectDir, ".agents/skills/focused-response"))).toBe(focusedV1Digest);
+      expect(readManifest(wsPerm.projectDir).placements.every((p) => p.packageVersion === "0.0.1")).toBe(true);
+      expect(existsSync(join(wsPerm.projectDir, CSTACKED_METADATA_DIRNAME, CSTACKED_STAGING_DIRNAME))).toBe(false);
+      expect(existsSync(join(wsPerm.projectDir, CSTACKED_METADATA_DIRNAME, CSTACKED_BACKUPS_DIRNAME))).toBe(false);
+      expect(readdirSync(join(wsPerm.projectDir, ".agents")).filter((name) => name.startsWith(".cstacked-staging-"))).toEqual([]);
+      expect(readdirSync(join(wsPerm.projectDir, ".claude")).filter((name) => name.startsWith(".cstacked-staging-"))).toEqual([]);
+    } finally {
+      restorePerm();
+    }
   }
 });
 
@@ -919,22 +859,14 @@ test("pre-write cancellation via AbortSignal / SIGINT / SIGTERM exits cleanly wi
     }),
   ).rejects.toBeInstanceOf(InstallationCancelledError);
 
-  // 6. Executable bootstrap cli/main.ts wires SIGINT and SIGTERM cleanly.
-  const mainSource = readFileSync(join(repoRoot, "cli", "main.ts"), "utf8");
-  expect(mainSource).toContain("SIGINT");
-  expect(mainSource).toContain("SIGTERM");
-  expect(mainSource).toContain("AbortController");
-
-  // 7. Real subprocess boundary: interrupting before writes leaves zero disk mutations or staging artifacts.
+  // 6. Real subprocess boundary: interrupting before writes leaves zero disk mutations or staging artifacts.
   const wsSub = createWorkspace();
   const subProc = spawnSync(process.execPath, [join(repoRoot, "cli", "main.ts"), "install"], {
     cwd: wsSub.projectDir,
-    env: {
-      ...process.env,
+    env: cleanSubprocessEnv({
       HOME: wsSub.homeDir,
       USERPROFILE: wsSub.homeDir,
-      CLAUDE_CONFIG_DIR: "",
-    },
+    }),
     input: "",
     encoding: "utf8",
   });
@@ -1079,6 +1011,32 @@ test("supports custom/global backup placement outside discoverable roots and uni
   expect(removeOk.backups).toHaveLength(1);
   expect(hashSkillTree(removeOk.backups[0]!.backupPath)).toBe(editV1Digest);
   expect(removeOk.manifest?.placements.map((p) => p.skillId)).toEqual(["tdd"]);
+
+  // A failed uninstall rollback keeps the remaining tree recoverable and its manifest unchanged.
+  const manifestAfterRemoval = readFileSync(manifestPath, "utf8");
+  let uninstallFailure: unknown;
+  try {
+    await uninstallSkills({
+      packageRoot: pkgV1,
+      scope: "project",
+      projectDir: uninstallWs.projectDir,
+      homeDir: uninstallWs.homeDir,
+      transactionHooks: {
+        beforeCommitManifest: () => { throw new Error("Uninstall commit failed"); },
+        beforeRestoreBackup: () => { throw new Error("Uninstall recovery failed"); },
+      },
+    });
+  } catch (error) {
+    uninstallFailure = error;
+  }
+  expect(uninstallFailure).toBeInstanceOf(TransactionRollbackError);
+  if (!(uninstallFailure instanceof TransactionRollbackError)) throw new Error("Expected uninstall recovery failure");
+  expect(uninstallFailure.primaryMessage).toContain("Uninstall commit failed");
+  expect(uninstallFailure.preservedBackups).toHaveLength(1);
+  const preserved = uninstallFailure.preservedBackups[0]!;
+  expect(preserved.skillId).toBe("tdd");
+  expect(hashSkillTree(preserved.backupPath)).toBe(tddV1Digest);
+  expect(readFileSync(manifestPath, "utf8")).toBe(manifestAfterRemoval);
 
   // 4. Symlink or non-directory at .cstacked/backups or sibling staging parent aborts preflight safely even with --force.
   const symlinkMetaWs = createWorkspace();

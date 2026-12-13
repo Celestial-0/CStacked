@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "macros/terminal.html" as terminal %}
+
+{% block active_nav %}overview{% endblock active_nav %}
+
+{% block content %}
+<div id="overview" data-page="overview">
+  <section class="hero-section container" aria-labelledby="hero-title">
+    {% include "features/overview/hero.html" %}
+    {% include "features/workbench/plate.html" %}
+  </section>
+
+  <div class="dither-rule" data-dither-rule aria-hidden="true"><canvas class="dither-rule-canvas"></canvas></div>
+
+  {% include "features/overview/spotlight.html" %}
+  {% include "features/overview/ledger.html" %}
+
+  <div class="dither-band dither-to-dark" data-dither-band="to-dark" aria-hidden="true">
+    <div class="dither-band-inner"></div>
+    <canvas class="dither-band-canvas"></canvas>
+  </div>
+
+  {% include "features/overview/authority.html" %}
+
+  <div class="dither-band dither-to-light" data-dither-band="to-light" aria-hidden="true">
+    <div class="dither-band-inner"></div>
+    <canvas class="dither-band-canvas"></canvas>
+  </div>
+
+  {% include "features/overview/collection.html" %}
+</div>
+{% endblock content %}
+
+{% block page_data %}
+<script id="workbench-data" type="application/json">
+{
+  "ui": {{ section.extra.workbench.ui | json_encode() | safe }},
+  "scenarios": {{ section.extra.workbench.scenarios | json_encode() | safe }},
+  "routerRules": {{ section.extra.workbench.router_rules | json_encode() | safe }},
+  "routerFallback": {{ section.extra.workbench.router_fallback | json_encode() | safe }}
+}
+</script>
+{% endblock page_data %}

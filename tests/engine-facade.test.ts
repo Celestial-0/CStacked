@@ -1,24 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as engine from "../cli/index.ts";
 import type { InstallSkillsOptions, InstallationManifest, MaintenanceScopeOptions } from "../cli/index.ts";
+import { cleanupWorkspaces, createSandbox, put } from "./helpers/cli-workspace.ts";
 
-const sandboxes: string[] = [];
-afterEach(() => {
-  for (const sandbox of sandboxes.splice(0)) rmSync(sandbox, { recursive: true, force: true });
-});
-
-function put(root: string, relativePath: string, content: string): void {
-  const path = join(root, relativePath);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, content);
-}
+afterEach(cleanupWorkspaces);
 
 function fixture(): { packageRoot: string; projectDir: string; homeDir: string } {
-  const root = mkdtempSync(join(tmpdir(), "cstacked-engine-facade-"));
-  sandboxes.push(root);
+  const root = createSandbox("cstacked-engine-facade-");
   const packageRoot = join(root, "package with spaces");
   const projectDir = join(root, "project");
   const homeDir = join(root, "home");

@@ -1,0 +1,41 @@
+{%- set sp = section.extra.spotlight -%}
+<section class="editorial-section router-spotlight-section container" aria-labelledby="router-title" data-reveal>
+  <div class="router-spotlight">
+    <div class="router-spotlight-main">
+      <div class="router-kicker">
+        <svg class="icon icon-12" aria-hidden="true"><use href="#i-route-12"/></svg>
+        <span>{{ sp.kicker }}</span>
+      </div>
+      <h2 class="router-title" id="router-title">{{ sp.title_html | safe }}</h2>
+      <p class="router-copy">{{ sp.copy_html | safe }}</p>
+      <div class="router-try-row" role="group" aria-label="{{ sp.try_aria }}">
+        <span class="router-try-label">{{ sp.try_label }}</span>
+        {%- for chip in sp.try_chips %}
+        <button class="router-try-chip{% if chip.tone == 'brass' %} is-brass{% endif %}" type="button" data-try-route="{{ chip.query }}">{{ chip.label }}</button>
+        {%- endfor %}
+      </div>
+      <div class="router-actions">
+        <a class="text-action" href="{{ get_url(path=sp.action_contract_path) }}">
+          <span>{{ sp.action_contract_html | safe }}</span>
+          <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg>
+        </a>
+        <a class="text-action" href="{{ get_url(path=sp.action_guide_path) }}">
+          <span>{{ sp.action_guide }}</span>
+          <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg>
+        </a>
+      </div>
+    </div>
+
+    <div class="router-pillars">
+      {%- for p in sp.pillars %}
+      <div class="router-pillar is-{{ p.tone }}">
+        <div class="router-pillar-head">
+          <span class="router-pillar-num">{{ p.num }}</span>
+          <span class="router-pillar-name">{{ p.name }}</span>
+        </div>
+        <p class="router-pillar-desc">{{ p.desc_html | safe }}</p>
+      </div>
+      {%- endfor %}
+    </div>
+  </div>
+</section>

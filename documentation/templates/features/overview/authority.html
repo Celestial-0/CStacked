@@ -1,0 +1,52 @@
+{%- set au = section.extra.authority -%}
+<section class="authority-band" aria-labelledby="authority-title" data-reveal>
+  <div class="container">
+    <div class="section-header">
+      <h2 class="section-title" id="authority-title">{{ au.title }}</h2>
+      <div class="authority-header-aside">
+        <p class="authority-lead">{{ au.lead }}</p>
+        <a class="authority-link" href="{{ get_url(path=au.link_path) }}">
+          <span>{{ au.link_label }}</span>
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+        </a>
+      </div>
+    </div>
+
+    <div class="authority-grid">
+      <figure class="dark-photo-plate" data-parallax="plate" data-hud-base="{{ au.plate_hud }}" data-hud-algo="{{ au.plate_algo }}">
+        <div class="plate-topbar is-dark">
+          <span class="plate-title-tag"><svg class="icon icon-12" aria-hidden="true"><use href="#i-plate-12"/></svg><span>{{ au.plate_tag }}</span></span>
+          <span class="plate-hud is-dark">{{ au.plate_hud }}</span>
+        </div>
+        <div class="dark-photo-plate-media">
+          <img class="plate-art-img" src="{{ get_url(path=au.plate_img) }}" alt="{{ au.plate_alt }}" width="{{ au.plate_width }}" height="{{ au.plate_height }}" decoding="async">
+          <span class="plate-reticle is-dark" aria-hidden="true"></span>
+        </div>
+        <figcaption>
+          <span>{{ au.plate_caption }}</span>
+          <a href="{{ get_url(path=au.plate_link_path) }}"><span>{{ au.plate_link_label }}</span><svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg></a>
+        </figcaption>
+      </figure>
+
+      <div class="boundary-list" data-parallax-col="1">
+        {%- for item in au.items %}
+        {%- if item.action == "simulate-merge" %}
+        <button class="boundary-item{% if item.tone == 'brass' %} is-brass-row{% endif %}" type="button" data-boundary-action="simulate-merge" data-reveal-item style="--stagger:{{ item.stagger }}">
+          <span class="boundary-icon{% if item.tone == 'brass' %} is-brass{% endif %}" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-{{ item.icon }}"/></svg></span>
+          <span class="boundary-code{% if item.tone == 'brass' %} is-brass{% endif %}">{{ item.code }}</span>
+          <span class="boundary-desc">{{ item.desc_html | safe }}</span>
+          <svg class="icon boundary-arrow" aria-hidden="true"><use href="#i-{{ item.arrow_icon }}"/></svg>
+        </button>
+        {%- else %}
+        <a class="boundary-item{% if item.tone == 'brass' %} is-brass-row{% endif %}" href="{{ get_url(path=item.target) }}" data-reveal-item style="--stagger:{{ item.stagger }}">
+          <span class="boundary-icon{% if item.tone == 'brass' %} is-brass{% endif %}" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-{{ item.icon }}"/></svg></span>
+          <span class="boundary-code{% if item.tone == 'brass' %} is-brass{% endif %}">{{ item.code }}</span>
+          <span class="boundary-desc">{{ item.desc_html | safe }}</span>
+          <svg class="icon boundary-arrow" aria-hidden="true"><use href="#i-{{ item.arrow_icon }}"/></svg>
+        </a>
+        {%- endif %}
+        {%- endfor %}
+      </div>
+    </div>
+  </div>
+</section>

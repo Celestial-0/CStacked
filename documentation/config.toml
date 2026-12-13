@@ -1,0 +1,14 @@
+base_url = "https://celestial-0.github.io/CStacked"
+title = "CStacked"
+description = "CStacked — 34 portable Agent Skills guided by Celestial’s taste. Interactive workflow workbench, CLI install configurator, 34-skill explorer, and manual."
+compile_sass = true
+build_search_index = false
+generate_feeds = false
+minify_html = false
+
+[markdown]
+smart_punctuation = false
+render_emoji = false
+
+[extra]
+version = "v0.0.3"

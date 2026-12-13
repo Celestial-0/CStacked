@@ -1,24 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { runCli, type CliOptions } from "../cli/cli.ts";
+import { cleanupWorkspaces, createWorkspace, readRepoVersion, repoRoot } from "./helpers/cli-workspace.ts";
 
-const packageRoot = dirname(import.meta.dirname);
-const sandboxes: string[] = [];
-
-afterEach(() => {
-  for (const dir of sandboxes.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+afterEach(cleanupWorkspaces);
 
 function workspace() {
-  const root = mkdtempSync(join(tmpdir(), "cstacked-adapter-"));
-  sandboxes.push(root);
-  const cwd = join(root, "project");
-  const homeDir = join(root, "home");
-  mkdirSync(cwd);
-  mkdirSync(homeDir);
-  return { cwd, homeDir };
+  const ws = createWorkspace("cstacked-adapter-");
+  return { cwd: ws.projectDir, homeDir: ws.homeDir };
 }
 
 async function invoke(argv: readonly string[], overrides: Partial<CliOptions> = {}) {
@@ -26,7 +16,7 @@ async function invoke(argv: readonly string[], overrides: Partial<CliOptions> = 
   let stdout = "";
   let stderr = "";
   const code = await runCli(argv, {
-    packageRoot,
+    packageRoot: repoRoot,
     ...paths,
     env: {},
     isInteractive: false,
@@ -155,18 +145,36 @@ test("bundled force-plus-yes authorizes restore and uninstall while bundled yes 
 });
 
 test("all command help and version aliases remain available and mutually exclusive", async () => {
+  const topHelp = await invoke(["--help"]);
+  expect(topHelp.code).toBe(0);
+  expect(topHelp.stderr).toBe("");
+  const noCommand = await invoke([]);
+  expect(noCommand.code).toBe(2);
+  expect(noCommand.stdout).toBe("");
+  expect(noCommand.stderr).toContain("Usage:");
+
   for (const command of ["list", "install", "status", "restore", "uninstall"]) {
+    expect(topHelp.stdout).toContain(command);
+    let commandHelp: string | undefined;
     for (const argv of [["help", command], [command, "-h"], [command, "--help"]]) {
       const result = await invoke(argv);
       expect(result.code).toBe(0);
       expect(result.stdout).toContain(`Usage: cstacked ${command}`);
       expect(result.stderr).toBe("");
+      if (commandHelp !== undefined) expect(result.stdout).toBe(commandHelp);
+      commandHelp = result.stdout;
+    }
+    if (command !== "list") {
+      for (const flag of ["--global", "--dir", "--agent", "--skill", "--category"]) {
+        expect(commandHelp).toContain(flag);
+      }
+      if (command === "install") expect(commandHelp).toContain("--yes");
     }
     const version = await invoke([command, "-v"]);
     expect(version.code).toBe(2);
     expect(version.stderr).toMatch(/Unknown option/i);
   }
-  expect((await invoke(["-v"])).stdout).toBe("cstacked 0.0.2\n");
+  expect((await invoke(["-v"])).stdout).toBe(`cstacked ${readRepoVersion()}\n`);
   expect((await invoke(["-hv"])).code).toBe(2);
 });
 

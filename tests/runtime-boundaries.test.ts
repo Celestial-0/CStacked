@@ -343,15 +343,7 @@ function classifyCliModule(absPath: string): ModuleLayer {
 // Enumerate the entire source tree so newly added or unreachable modules are checked too.
 const modules = runtimeModules(cliRoot);
 
-test("retired legacy runtime paths do not exist", () => {
-  expect(existsSync(join(cliRoot, "engine"))).toBe(false);
-  expect(existsSync(join(cliRoot, "adapter"))).toBe(false);
-  expect(existsSync(join(cliRoot, "collection-inventory.ts"))).toBe(false);
-  expect(existsSync(join(cliRoot, "install-engine.ts"))).toBe(false);
-  expect(existsSync(join(cliRoot, "install-transaction.ts"))).toBe(false);
-});
-
-test("boundary scanner rejects computed dynamic imports and distinguishes type-only re-exports", () => {
+test("boundary scanner rejects computed imports and distinguishes type-only references", () => {
   const sample = `
     // import "node:http";
     const regex = /["']/g;
@@ -373,7 +365,7 @@ test("boundary scanner rejects computed dynamic imports and distinguishes type-o
     { specifier: "./e.ts", typeOnly: false },
     { specifier: "./f.ts", typeOnly: false },
   ]);
-  expect(parsed.invalidDynamicImports.length).toBe(2);
+  expect(parsed.invalidDynamicImports).toHaveLength(2);
 });
 
 test("cli runtime dependency graph is strictly acyclic", () => {

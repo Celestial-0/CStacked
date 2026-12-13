@@ -1,0 +1,106 @@
+{%- set shell = get_section(path="shell/_index.md") -%}
+{%- set overview_sec = get_section(path="_index.md") -%}
+{%- set skills_sec = get_section(path="skills/_index.md") -%}
+{%- set docs_sec = get_section(path="docs/_index.md") -%}
+{%- set s = shell.extra -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ s.site_name }}{{ s.site_title_sep }}{{ overview_sec.title }}{% endblock title %}</title>
+  <meta name="description" content="{% block description %}{{ overview_sec.description }}{% endblock description %}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{% block og_title %}{{ s.site_name }}{{ s.site_title_sep }}{{ overview_sec.title }}{% endblock og_title %}">
+  <meta property="og:description" content="{% block og_description %}{{ overview_sec.description }}{% endblock og_description %}">
+  {%- if current_url %}<link rel="canonical" href="{{ current_url }}">{% endif %}
+  <meta name="theme-color" content="#f5f3ee">
+  <link rel="icon" type="image/svg+xml" href="{{ get_url(path='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ get_url(path='main.css') }}">
+</head>
+<body data-active-nav="{% block active_nav %}overview{% endblock active_nav %}">
+{% include "partials/icon-sprite.html" %}
+
+<a href="#main" class="skip-link">{{ s.skip_link }}</a>
+
+{% include "features/shell/header.html" %}
+
+<main id="main" tabindex="-1">
+{% block content %}{% endblock content %}
+  <div class="sr-only" id="live-status" role="status" aria-live="polite"></div>
+</main>
+
+{% include "features/shell/palette.html" %}
+{% include "features/shell/footer.html" %}
+
+<noscript>
+  <div class="container">
+    <div class="no-script">{{ s.noscript_lead }} <a href="{{ s.noscript_link_url }}">{{ s.noscript_link_label }}</a></div>
+  </div>
+</noscript>
+
+<script id="site-catalog" type="application/json">
+{
+  "shell": {
+    "shortcutMac": {{ s.shortcut_mac | json_encode() | safe }},
+    "mobileOpenAria": {{ s.mobile_menu_open_aria | json_encode() | safe }},
+    "mobileCloseAria": {{ s.mobile_menu_close_aria | json_encode() | safe }},
+    "copyLabel": {{ s.copy_label | json_encode() | safe }},
+    "copiedLabel": {{ s.copied_label | json_encode() | safe }},
+    "copyFallbackLabel": {{ s.copy_fallback_label | json_encode() | safe }},
+    "copyLiveOk": {{ s.copy_live_ok | json_encode() | safe }},
+    "copyLiveErr": {{ s.copy_live_err | json_encode() | safe }},
+    "palette": {{ s.palette | json_encode() | safe }}
+  },
+  "urls": {
+    "home": {{ get_url(path="/") | json_encode() | safe }},
+    "cli": {{ get_url(path="/cli/") | json_encode() | safe }},
+    "docsSkillsBase": {{ get_url(path="/docs/skills/") | json_encode() | safe }}
+  },
+  "workflows": [
+    {%- for sc in overview_sec.extra.workbench.scenarios %}
+    {
+      "key": {{ sc.key | json_encode() | safe }},
+      "label": {{ sc.label | json_encode() | safe }},
+      "steps": [{% for st in sc.steps %}{{ st.id | json_encode() | safe }}{% if not loop.last %},{% endif %}{% endfor %}]
+    }{% if not loop.last %},{% endif %}
+    {%- endfor %}
+  ],
+  "docs": [
+    {%- for d in docs_sec.pages %}
+    {
+      "title": {{ d.extra.palette_title | json_encode() | safe }},
+      "sub": {{ d.extra.palette_sub | json_encode() | safe }},
+      "search": {{ d.extra.palette_search | json_encode() | safe }},
+      "url": {{ d.permalink | json_encode() | safe }}
+    }{% if not loop.last %},{% endif %}
+    {%- endfor %}
+  ],
+  "skills": [
+    {%- for sk in skills_sec.pages %}
+    {
+      "id": {{ sk.extra.id | json_encode() | safe }},
+      "category": {{ sk.extra.category | json_encode() | safe }},
+      "sourceGroup": {{ sk.extra.source_group | json_encode() | safe }},
+      "icon": {{ sk.extra.icon | json_encode() | safe }},
+      "summary": {{ sk.extra.summary | json_encode() | safe }},
+      "when": {{ sk.extra.when | json_encode() | safe }},
+      "output": {{ sk.extra.output | json_encode() | safe }},
+      "authority": {{ sk.extra.authority | json_encode() | safe }},
+      "limitBadge": {{ sk.extra.limit_badge | json_encode() | safe }},
+      "example": {{ sk.extra.example | json_encode() | safe }},
+      "sourceUrl": {{ sk.extra.source_url | json_encode() | safe }},
+      "url": {{ sk.permalink | json_encode() | safe }},
+      "gateTier": {{ sk.extra.gate_tier | default(value="standard") | json_encode() | safe }},
+      "tone": {{ sk.extra.tone | default(value="default") | json_encode() | safe }}
+    }{% if not loop.last %},{% endif %}
+    {%- endfor %}
+  ]
+}
+</script>
+
+{% block page_data %}{% endblock page_data %}
+
+<script type="module" src="{{ get_url(path='js/app.js') }}"></script>
+</body>
+</html>

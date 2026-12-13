@@ -1,0 +1,12 @@
+{% macro well(label, cmd="", sigil="$ ", copy_label="Copy", copy_aria="", label_id="", copy_id="", body_id="") %}
+<div class="terminal-well">
+  <div class="terminal-bar">
+    <span{% if label_id != "" %} id="{{ label_id }}"{% endif %}>{{ label }}</span>
+    <button class="terminal-copy" type="button"{% if copy_id != "" %} id="{{ copy_id }}"{% endif %} data-copy="{{ cmd }}"{% if copy_aria != "" %} aria-label="{{ copy_aria }}"{% endif %}>
+      <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
+      <span>{{ copy_label }}</span>
+    </button>
+  </div>
+  <div class="terminal-body"><span class="t-prompt">{{ sigil }}</span>{% if body_id != "" %}<span id="{{ body_id }}">{{ cmd }}</span>{% else %}{{ cmd }}{% endif %}</div>
+</div>
+{% endmacro well %}

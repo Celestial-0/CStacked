@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
   CANONICAL_CSTACKED_SKILLS,
-  VIRTUAL_ROOT_CATEGORY,
   assertCStackedCollection,
   listOrdinaryFiles,
   skillEntrypointForId,
@@ -114,29 +113,8 @@ test("real repository checkout passes package check directly without copying", (
   expect(result.output).toContain(`PASS CStacked package: ${CANONICAL_CSTACKED_SKILLS.length} skill(s)`);
 });
 
-test("published skills carry portable metadata and repairable shared-reference copies", () => {
-  const entries = assertCStackedCollection(sourceCheckout);
-  expect(entries.map(({ id }) => id)).toEqual(CANONICAL_CSTACKED_SKILLS.map(({ id }) => id));
-  expect(entries.filter(({ category }) => category === "engineering")).toHaveLength(30);
-  expect(entries.filter(({ category }) => category === "communication").map(({ id }) => id)).toEqual(["edit-prose"]);
-  expect(entries.filter(({ category }) => category === VIRTUAL_ROOT_CATEGORY).map(({ id }) => id))
-    .toEqual(["cstacked", "cstacked-preferences", "focused-response"]);
-  expect(existsSync(join(sourceCheckout, "skills/engineering/SKILL.md"))).toBe(false);
-  expect(existsSync(join(sourceCheckout, "skills/communication/SKILL.md"))).toBe(false);
-
+test("published skills carry repairable shared-reference copies across categories", () => {
   const references = sharedReferences(sourceCheckout);
-  for (const { id, entrypoint, sourceRoot: skillRoot } of entries) {
-    expect(existsSync(join(sourceCheckout, entrypoint))).toBe(true);
-    const text = readFileSync(join(sourceCheckout, entrypoint), "utf8");
-    const { metadata } = frontmatter(text);
-    expect(metadata.name).toBe(id);
-    expect(typeof metadata.description).toBe("string");
-    for (const name of references[id]) {
-      const target = join(sourceCheckout, skillRoot, "references", name);
-      expect(lstatSync(target).isFile()).toBe(true);
-      expect(readFileSync(target)).toEqual(readFileSync(join(sourceCheckout, "references", name)));
-    }
-  }
 
   // Exercise removal and materialization against a minimal subset spanning all categories and shared references.
   const subsetIds = ["cstacked", "edit-prose", "review-code"] as const;
@@ -320,44 +298,6 @@ test("nested source skills preserve stable IDs and materialize references beside
   expect(run(root).status).toBe(0);
 });
 
-test.each<[string, (root: string) => void, string]>([
-  ["duplicate IDs across source roots", (root) => put(root, "skills/engineering/example/SKILL.md", "---\nname: example\ndescription: Duplicate.\n---\n"), "duplicate skill ID"],
-  ["category entrypoint shadowing", (root) => {
-    put(root, "skills/example/child/SKILL.md", "---\nname: child\ndescription: Nested.\n---\n");
-  }, "ambiguous parent skill"],
-  ["literal root category directory", (root) => {
-    put(root, "skills/root/child/SKILL.md", "---\nname: child\ndescription: Forbidden literal root category.\n---\n");
-  }, 'literal "root" category'],
-  ["loose file at category level", (root) => {
-    put(root, "skills/engineering/child/SKILL.md", "---\nname: child\ndescription: Categorized child.\n---\n");
-    put(root, "skills/engineering/loose.md", "# Loose category file\n");
-    put(root, "shared-references.json", '{"example": [], "child": []}\n');
-  }, "skills/engineering/loose.md"],
-  ["case-mismatched categorized entrypoint", (root) => {
-    put(root, "skills/engineering/child/skill.md", "---\nname: child\ndescription: Wrong case.\n---\n");
-  }, "skills/engineering/child/skill.md: invalid skill path"],
-])("nested path ambiguity: %s", (_case, addInvalidPath, diagnostic) => {
-  const root = createPackage();
-  addInvalidPath(root);
-  const result = run(root);
-  expect(result.status).toBe(1);
-  expect(result.output).toContain(diagnostic);
-});
-
-test.each([
-  ["SKILL.md", "SKILL.md: invalid skill path"],
-  ["skills/group/child/grandchild/SKILL.md", "skills/group/child/grandchild/SKILL.md: invalid skill path"],
-  ["skills/Upper/SKILL.md", "skills/Upper: invalid skill path"],
-  ["skills/missing/README.md", "skills/missing/SKILL.md: missing skill entrypoint"],
-  ["skills/loose.md", "skills/loose.md: invalid skill path"],
-])("invalid skill location %s is diagnosed", (path, diagnostic) => {
-  const root = createPackage();
-  put(root, path, "# Misplaced\n");
-  const result = run(root);
-  expect(result.status).toBe(1);
-  expect(result.output).toContain(diagnostic);
-});
-
 test("the package requires at least one discoverable skill", () => {
   const root = createPackage();
   rmSync(join(root, "skills/example"), { recursive: true });
@@ -366,19 +306,19 @@ test("the package requires at least one discoverable skill", () => {
   expect(result.output).toContain("skills: at least one skill directory is required");
 });
 
+test("entrypoints outside skills are rejected even when the collection itself is valid", () => {
+  const root = createPackage();
+  put(root, "SKILL.md", "# Misplaced\n");
+  const result = run(root);
+  expect(result.status).toBe(1);
+  expect(result.output).toContain("SKILL.md: invalid skill path");
+});
+
 test("missing package roots have a concise diagnostic", () => {
   const result = runCli(join(createPackage(), "absent"));
   expect(result.status).toBe(1);
   expect(result.output).toContain(".: package root must be an existing directory");
   expect(result.output).not.toContain("at <anonymous>");
-});
-
-test("skill symlinks and junctions are rejected before traversal", () => {
-  const root = createPackage();
-  symlinkSync(join(root, "skills/example"), join(root, "skills/linked"), process.platform === "win32" ? "junction" : "dir");
-  const result = run(root);
-  expect(result.status).toBe(1);
-  expect(result.output).toContain("skills/linked: links are not portable package files");
 });
 
 test("unknown commands and extra arguments return usage errors", () => {

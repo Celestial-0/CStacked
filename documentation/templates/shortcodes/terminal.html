@@ -1,0 +1,4 @@
+{% import "macros/terminal.html" as terminal %}
+{%- set text = cmd | default(value=body | default(value="") | trim) -%}
+{%- set prompt = sigil | default(value="$ ") -%}
+{{ terminal::well(label=label, cmd=text, sigil=prompt, copy_label=copy, copy_aria=copy ~ " " ~ label) }}

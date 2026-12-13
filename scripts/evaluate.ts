@@ -509,17 +509,7 @@ function validateAttemptDocument(document: unknown, catalog: Catalog, sourcePath
     } else {
       if (record.response !== null || record.error !== null) report(location, "unrun records must set response and error to null");
     }
-    if (!hasExactKeys(record.cost, ["currency", "amount", "status"])
-      || typeof record.cost.currency !== "string" || !record.cost.currency.trim()
-      || !includes(["known", "unknown", "not-applicable"], record.cost.status)) {
-      report(`${location}.cost`, "must contain currency, amount, and a known/unknown/not-applicable status");
-    } else if (record.cost.status === "known") {
-      if (typeof record.cost.amount !== "number" || !Number.isFinite(record.cost.amount) || record.cost.amount < 0) {
-        report(`${location}.cost.amount`, "known cost must be a finite non-negative number");
-      }
-    } else if (record.cost.amount !== null) {
-      report(`${location}.cost.amount`, "unknown or not-applicable cost must use null");
-    }
+    validateCost(record.cost, `${location}.cost`, report);
     if (record.timeMs !== null && (typeof record.timeMs !== "number" || !Number.isFinite(record.timeMs) || record.timeMs < 0)) {
       report(`${location}.timeMs`, "must be null or a finite non-negative number");
     }

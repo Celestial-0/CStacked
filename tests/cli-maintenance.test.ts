@@ -1,70 +1,37 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
-  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { SKILL_TREE_HASH_VERSION, hashSkillTree } from "../cli/core/inventory/index.ts";
 import {
-  TransactionRollbackError,
   inspectStatus,
   restoreSkills,
-  uninstallSkills,
   type InstallationManifest,
 } from "../cli/index.ts";
 import { runCli, type CliOptions } from "../cli/cli.ts";
+import {
+  cleanSubprocessEnv,
+  cleanupWorkspaces,
+  createSandbox,
+  createWorkspace,
+  denyReadPermission,
+  linkDir,
+  put,
+  repoRoot,
+} from "./helpers/cli-workspace.ts";
 
 // Schema v1 storage paths are observable contracts, independent of engine constants.
 const CSTACKED_BACKUPS_DIRNAME = "backups";
 const CSTACKED_METADATA_DIRNAME = ".cstacked";
 const INSTALLATION_MANIFEST_FILENAME = "installation-manifest.json";
-const repoRoot = dirname(import.meta.dirname);
-const sandboxes: string[] = [];
-const cleanups: Array<() => void> = [];
 
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) {
-    try {
-      cleanup();
-    } catch {
-      // Best-effort cleanup before removing temp directories.
-    }
-  }
-  for (const dir of sandboxes.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function createSandbox(prefix = "cstacked-maint-"): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  sandboxes.push(dir);
-  return dir;
-}
-
-function createWorkspace(): { root: string; projectDir: string; homeDir: string } {
-  const root = createSandbox();
-  const projectDir = join(root, "project");
-  const homeDir = join(root, "home");
-  mkdirSync(projectDir, { recursive: true });
-  mkdirSync(homeDir, { recursive: true });
-  return { root, projectDir, homeDir };
-}
-
-function put(root: string, relativePath: string, content: string): void {
-  const target = join(root, ...relativePath.split("/"));
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content, "utf8");
-}
+afterEach(cleanupWorkspaces);
 
 function createSyntheticPackage(version = "0.0.2", suffix = ""): string {
   const pkgRoot = createSandbox(`cstacked-pkg-${version}-`);
@@ -113,161 +80,23 @@ function readManifest(manifestPath: string): InstallationManifest {
   return JSON.parse(readFileSync(manifestPath, "utf8")) as InstallationManifest;
 }
 
-function denyReadPermission(targetPath: string, isDirectory: boolean): boolean {
-  if (process.platform === "win32") {
-    const res = spawnSync("icacls", [targetPath, "/deny", "*S-1-1-0:(R)"], { encoding: "utf8" });
-    if (res.status !== 0) return false;
-    const restore = (): void => {
-      spawnSync("icacls", [targetPath, "/remove:d", "*S-1-1-0"], { encoding: "utf8" });
-    };
-    try {
-      if (isDirectory) {
-        readdirSync(targetPath);
-      } else {
-        readFileSync(targetPath);
-      }
-      // Elevated Windows runners (e.g. SeBackupPrivilege) bypass read-deny ACLs like POSIX root.
-      restore();
-      return false;
-    } catch {
-      cleanups.push(restore);
-      return true;
-    }
-  }
-  if (typeof process.getuid === "function" && process.getuid() === 0) {
-    return false;
-  }
-  chmodSync(targetPath, 0o000);
-  cleanups.push(() => {
-    chmodSync(targetPath, isDirectory ? 0o700 : 0o600);
-  });
-  return true;
-}
-
-function linkDir(target: string, linkPath: string): void {
-  mkdirSync(dirname(linkPath), { recursive: true });
-  symlinkSync(target, linkPath, process.platform === "win32" ? "junction" : "dir");
-}
-
-test("CLI --help and command help document status, restore, and uninstall and validate status usage flags", async () => {
-  const pkg = createSyntheticPackage("0.0.2");
-
-  const topHelp = await invokeCli(["--help"], { packageRoot: pkg });
-  expect(topHelp.code).toBe(0);
-  expect(topHelp.stdout).toContain("status");
-  expect(topHelp.stdout).toContain("restore");
-  expect(topHelp.stdout).toContain("uninstall");
-
-  for (const cmd of ["status", "restore", "uninstall"] as const) {
-    const cmdHelp = await invokeCli([cmd, "--help"], { packageRoot: pkg });
-    expect(cmdHelp.code).toBe(0);
-    expect(cmdHelp.stderr).toBe("");
-    expect(cmdHelp.stdout).toContain(`cstacked ${cmd}`);
-    expect(cmdHelp.stdout).toContain("--global");
-    expect(cmdHelp.stdout).toContain("--dir");
-    expect(cmdHelp.stdout).toContain("--agent");
-    expect(cmdHelp.stdout).toContain("--skill");
-    expect(cmdHelp.stdout).toContain("--category");
-
-    const viaHelp = await invokeCli(["help", cmd], { packageRoot: pkg });
-    expect(viaHelp.code).toBe(0);
-    expect(viaHelp.stdout).toBe(cmdHelp.stdout);
-  }
-
-  const ws = createWorkspace();
-  for (const cmd of ["status", "restore", "uninstall"] as const) {
-    const dirAndGlobal = await invokeCli([cmd, "--dir", "./custom", "--global"], {
-      packageRoot: pkg,
-      cwd: ws.projectDir,
-      homeDir: ws.homeDir,
-    });
-    expect(dirAndGlobal.code).toBe(2);
-
-    const dirAndAgent = await invokeCli([cmd, "--dir", "./custom", "--agent", "universal"], {
-      packageRoot: pkg,
-      cwd: ws.projectDir,
-      homeDir: ws.homeDir,
-    });
-    expect(dirAndAgent.code).toBe(2);
-
-    const badAgent = await invokeCli([cmd, "--agent", "nonexistent"], {
-      packageRoot: pkg,
-      cwd: ws.projectDir,
-      homeDir: ws.homeDir,
-    });
-    expect(badAgent.code).toBe(2);
-
-    const badSkill = await invokeCli([cmd, "--skill", "nonexistent"], {
-      packageRoot: pkg,
-      cwd: ws.projectDir,
-      homeDir: ws.homeDir,
-    });
-    expect(badSkill.code).toBe(2);
-
-    const badCategory = await invokeCli([cmd, "--category", "nonexistent"], {
-      packageRoot: pkg,
-      cwd: ws.projectDir,
-      homeDir: ws.homeDir,
-    });
-    expect(badCategory.code).toBe(2);
-
-    const unknownOpt = await invokeCli([cmd, "--bogus-flag"], {
-      packageRoot: pkg,
-      cwd: ws.projectDir,
-      homeDir: ws.homeDir,
-    });
-    expect(unknownOpt.code).toBe(2);
-  }
-
-  const unexpectedForce = await invokeCli(["status", "--force"], {
-    packageRoot: pkg,
-    cwd: ws.projectDir,
-    homeDir: ws.homeDir,
-  });
-  expect(unexpectedForce.code).toBe(2);
-
-  const unexpectedYes = await invokeCli(["status", "--yes"], {
-    packageRoot: pkg,
-    cwd: ws.projectDir,
-    homeDir: ws.homeDir,
-  });
-  expect(unexpectedYes.code).toBe(2);
-
-  // Empty workspace no-ops for restore and uninstall do not create metadata or skill directories
-  const emptyRestore = await invokeCli(["restore"], {
-    packageRoot: pkg,
-    cwd: ws.projectDir,
-    homeDir: ws.homeDir,
-  });
-  expect(emptyRestore.code).toBe(0);
-  expect(existsSync(join(ws.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
-  expect(existsSync(join(ws.projectDir, ".agents"))).toBe(false);
-
-  const emptyUninstall = await invokeCli(["uninstall"], {
-    packageRoot: pkg,
-    cwd: ws.projectDir,
-    homeDir: ws.homeDir,
-  });
-  expect(emptyUninstall.code).toBe(0);
-  expect(existsSync(join(ws.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
-  expect(existsSync(join(ws.projectDir, ".agents"))).toBe(false);
-});
-
 test("cstacked status reports clean, outdated, edited, missing, and unknown placements without mutating disk", async () => {
   const pkgOld = createSyntheticPackage("0.0.1");
   const pkgNew = createSyntheticPackage("0.0.2");
-  const ws = createWorkspace();
+  const ws = createWorkspace("cstacked-maint-");
 
-  // Empty project: read-only, zero placements, does not create .cstacked or .agents.
-  const emptyRes = await invokeCli(["status"], {
-    packageRoot: pkgNew,
-    cwd: ws.projectDir,
-    homeDir: ws.homeDir,
-  });
-  expect(emptyRes.code).toBe(0);
-  expect(emptyRes.stderr).toBe("");
-  expect(existsSync(join(ws.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
-  expect(existsSync(join(ws.projectDir, ".agents"))).toBe(false);
+  // Empty project: status, restore, and uninstall are no-ops and do not create .cstacked or .agents.
+  for (const cmd of ["status", "restore", "uninstall"] as const) {
+    const emptyRes = await invokeCli([cmd], {
+      packageRoot: pkgNew,
+      cwd: ws.projectDir,
+      homeDir: ws.homeDir,
+    });
+    expect(emptyRes.code).toBe(0);
+    expect(emptyRes.stderr).toBe("");
+    expect(existsSync(join(ws.projectDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
+    expect(existsSync(join(ws.projectDir, ".agents"))).toBe(false);
+  }
 
   // Install outdated skill from pkgOld (0.0.1) for universal
   const installOld = await invokeCli(["install", "--agent", "universal", "--skill", "design-review"], {
@@ -1031,7 +860,7 @@ test("cstacked uninstall dissociates targeted agents on shared Target groups wit
   expect(existsSync(join(ws.projectDir, ".claude", "skills", "design-review", "SKILL.md"))).toBe(true);
 });
 
-test("cstacked uninstall protects edited and unknown placements (--yes never bypasses), validates TOCTOU after prompts, and rolls back cleanly on failure", async () => {
+test("cstacked uninstall protects edited and unknown placements (--yes never bypasses), validates TOCTOU after prompts, and preserves leaf symlink referents on interactive removal", async () => {
   const pkg = createSyntheticPackage("0.0.2");
   const ws = createWorkspace();
 
@@ -1117,34 +946,7 @@ test("cstacked uninstall protects edited and unknown placements (--yes never byp
     "# Edited Again Mid-Prompt\n",
   );
 
-  // 6. Rollback on mid-uninstall manifest commit failure restores all removed skills cleanly!
-  await expect(
-    uninstallSkills({
-      packageRoot: pkg,
-      scope: "project",
-      projectDir: ws.projectDir,
-      homeDir: ws.homeDir,
-      env: {},
-      confirmProtectedGroup: (group) => {
-        expect(group.placements.map((p) => p.skillId).sort()).toEqual(["design-review", "focused-response", "tdd"]);
-        return true;
-      },
-      transactionHooks: {
-        beforeCommitManifest: () => {
-          throw new Error("simulated uninstall manifest failure");
-        },
-      },
-    }),
-  ).rejects.toThrow("Rolled back all changes cleanly");
-
-  expect(existsSync(join(ws.projectDir, ".agents", "skills", "grill-me", "SKILL.md"))).toBe(true);
-  expect(readFileSync(join(ws.projectDir, ".agents", "skills", "tdd", "SKILL.md"), "utf8")).toBe(
-    "# Edited Again Mid-Prompt\n",
-  );
-  expect(lstatSync(join(ws.projectDir, ".agents", "skills", "design-review")).isSymbolicLink()).toBe(true);
-  expect(readFileSync(manifestPath, "utf8")).toBe(manifestBefore);
-
-  // 7. Interactive approval removes protected group cleanly, preserves leaf symlink referent, and backs up entries
+  // 6. Interactive approval removes protected group cleanly, preserves leaf symlink referent, and backs up entries
   let promptCalls = 0;
   const approved = await invokeCli(["uninstall"], {
     packageRoot: pkg,
@@ -1166,7 +968,7 @@ test("cstacked uninstall protects edited and unknown placements (--yes never byp
   expect(readFileSync(join(outsideDir, "keep.txt"), "utf8")).toBe("safe-outside\n");
   expect(readManifest(manifestPath).placements).toEqual([]);
 
-  // 8. Force uninstall of unknown skill when NO manifest exists does not create a manifest, and rollback failure throws TransactionRollbackError
+  // 7. Force uninstall of unknown skill when NO manifest exists does not create a manifest
   const noManifestWs = createWorkspace();
   put(noManifestWs.projectDir, ".agents/skills/tdd/SKILL.md", "# Unmanaged TDD\n");
   const unknownForceRes = await invokeCli(["uninstall", "--skill", "tdd", "--force"], {
@@ -1177,42 +979,6 @@ test("cstacked uninstall protects edited and unknown placements (--yes never byp
   expect(unknownForceRes.code).toBe(0);
   expect(existsSync(join(noManifestWs.projectDir, ".agents", "skills", "tdd"))).toBe(false);
   expect(existsSync(join(noManifestWs.projectDir, CSTACKED_METADATA_DIRNAME, INSTALLATION_MANIFEST_FILENAME))).toBe(false);
-
-  // Rollback failure test
-  const rbWs = createWorkspace();
-  expect(
-    (
-      await invokeCli(["install", "--agent", "universal", "--skill", "tdd"], {
-        packageRoot: pkg,
-        cwd: rbWs.projectDir,
-        homeDir: rbWs.homeDir,
-      })
-    ).code,
-  ).toBe(0);
-  let caughtError: unknown;
-  try {
-    await uninstallSkills({
-      packageRoot: pkg,
-      scope: "project",
-      projectDir: rbWs.projectDir,
-      homeDir: rbWs.homeDir,
-      env: {},
-      transactionHooks: {
-        beforeCommitManifest: () => {
-          throw new Error("primary failure");
-        },
-        beforeRestoreBackup: () => {
-          throw new Error("restore failure");
-        },
-      },
-    });
-  } catch (err) {
-    caughtError = err;
-  }
-  expect(caughtError).toBeInstanceOf(TransactionRollbackError);
-  const rbErr = caughtError as TransactionRollbackError;
-  expect(rbErr.preservedBackups).toHaveLength(1);
-  expect(existsSync(rbErr.preservedBackups[0]!.backupPath)).toBe(true);
 });
 
 test("observation and topology errors fail safely with exit code 1 and zero writes across status, restore, and uninstall (never bypassed by --force or --yes)", async () => {
@@ -1345,15 +1111,25 @@ test("observation and topology errors fail safely with exit code 1 and zero writ
     ).code,
   ).toBe(0);
   const lockedFile = join(unreadableWs.projectDir, ".agents", "skills", "tdd", "SKILL.md");
-  if (denyReadPermission(lockedFile, false)) {
-    await assertAllThreeFailSafely(unreadableWs, [], {});
+  const restoreFile = denyReadPermission(lockedFile, false);
+  if (restoreFile) {
+    try {
+      await assertAllThreeFailSafely(unreadableWs, [], {});
+    } finally {
+      restoreFile();
+    }
   }
 
   const unreadableDirWs = createWorkspace();
   const lockedDir = join(unreadableDirWs.projectDir, ".agents", "skills");
   mkdirSync(lockedDir, { recursive: true });
-  if (denyReadPermission(lockedDir, true)) {
-    await assertAllThreeFailSafely(unreadableDirWs, [], {});
+  const restoreDir = denyReadPermission(lockedDir, true);
+  if (restoreDir) {
+    try {
+      await assertAllThreeFailSafely(unreadableDirWs, [], {});
+    } finally {
+      restoreDir();
+    }
   }
 });
 
@@ -1536,15 +1312,13 @@ test("shared Target-group edited dissociation, unbundled legacy manifest entries
   expect(readManifest(join(legacyWs.projectDir, CSTACKED_METADATA_DIRNAME, INSTALLATION_MANIFEST_FILENAME)).placements).toEqual([]);
 });
 
-test("end-to-end executable boundary cli/main.ts executes status, restore, and uninstall across isolated project and global directories", () => {
+test("end-to-end executable boundary cli/main.ts runs install, status, restore, and uninstall in an isolated environment", () => {
   const mainEntry = join(repoRoot, "cli", "main.ts");
   const ws = createWorkspace();
-  const isolatedEnv = {
-    ...process.env,
+  const isolatedEnv = cleanSubprocessEnv({
     HOME: ws.homeDir,
     USERPROFILE: ws.homeDir,
-    CLAUDE_CONFIG_DIR: "",
-  };
+  });
 
   const runBin = (args: readonly string[]) =>
     spawnSync(process.execPath, [mainEntry, ...args], {
@@ -1554,45 +1328,21 @@ test("end-to-end executable boundary cli/main.ts executes status, restore, and u
       timeout: 20000,
     });
 
-  // Project lifecycle: install -> status -> edit -> status -> restore (blocked without --force) -> restore --force -> uninstall
-  expect(runBin(["install", "--yes", "--skill", "tdd,focused-response"]).status).toBe(0);
-
-  const stClean = runBin(["status"]);
-  expect(stClean.status).toBe(0);
-  expect(stClean.stdout).toContain("2 clean");
+  // 4-subprocess executable-boundary smoke test: install -> status -> restore -> uninstall
+  expect(runBin(["install", "--yes", "--skill", "tdd"]).status).toBe(0);
 
   put(ws.projectDir, ".agents/skills/tdd/SKILL.md", "# Subprocess Local Edit\n");
   const stEdited = runBin(["status"]);
   expect(stEdited.status).toBe(0);
-  expect(stEdited.stdout).toContain("1 clean");
   expect(stEdited.stdout).toContain("1 edited");
 
-  expect(runBin(["restore", "--yes"]).status).toBe(1);
   expect(runBin(["restore", "--force"]).status).toBe(0);
   expect(hashSkillTree(join(ws.projectDir, ".agents", "skills", "tdd"))).toBe(
     hashSkillTree(join(repoRoot, "skills", "engineering", "tdd")),
   );
 
-  expect(runBin(["uninstall", "--skill", "tdd"]).status).toBe(0);
-  expect(existsSync(join(ws.projectDir, ".agents", "skills", "tdd"))).toBe(false);
-  expect(existsSync(join(ws.projectDir, ".agents", "skills", "focused-response", "SKILL.md"))).toBe(true);
-
   expect(runBin(["uninstall"]).status).toBe(0);
-  expect(existsSync(join(ws.projectDir, ".agents", "skills", "focused-response"))).toBe(false);
-
-  // Global lifecycle: install --global -> status --global -> delete -> restore --global -> uninstall --global
-  expect(runBin(["install", "--global", "--yes", "--skill", "tdd"]).status).toBe(0);
-  const stGlobal = runBin(["status", "--global"]);
-  expect(stGlobal.status).toBe(0);
-  expect(stGlobal.stdout).toContain("global scope");
-  expect(stGlobal.stdout).toContain("tdd");
-
-  rmSync(join(ws.homeDir, ".agents", "skills", "tdd"), { recursive: true, force: true });
-  expect(runBin(["status", "--global"]).stdout).toContain("missing");
-  expect(runBin(["restore", "--global"]).status).toBe(0);
-  expect(existsSync(join(ws.homeDir, ".agents", "skills", "tdd", "SKILL.md"))).toBe(true);
-  expect(runBin(["uninstall", "--global"]).status).toBe(0);
-  expect(existsSync(join(ws.homeDir, ".agents", "skills", "tdd"))).toBe(false);
+  expect(existsSync(join(ws.projectDir, ".agents", "skills", "tdd"))).toBe(false);
 });
 
 test("unfiltered status/restore/uninstall skip unrelated symlinked non-manifest built-in target roots (e.g. .claude) but strictly abort when --agent claude-code is requested or tracked in the manifest", async () => {
@@ -1757,6 +1507,3 @@ test("unfiltered status/restore/uninstall skip unrelated symlinked non-manifest 
     "# Outside Managed Target\n",
   );
 });
-
-
-

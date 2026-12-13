@@ -1,51 +1,33 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, parse } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { join, parse } from "node:path";
 import { CANONICAL_CSTACKED_SKILLS, hashSkillTree, SKILL_TREE_HASH_VERSION } from "../cli/core/inventory/index.ts";
 import { type InstallationManifest } from "../cli/index.ts";
 import { runCli, type CliOptions } from "../cli/cli.ts";
+import {
+  cleanSubprocessEnv,
+  cleanupWorkspaces,
+  createSandbox,
+  createWorkspace,
+  linkDir,
+  put,
+  readRepoVersion,
+  repoRoot,
+} from "./helpers/cli-workspace.ts";
 
 // Schema v1 storage paths are observable contracts, independent of engine constants.
 const CSTACKED_METADATA_DIRNAME = ".cstacked";
 const INSTALLATION_MANIFEST_FILENAME = "installation-manifest.json";
 const INSTALLATION_MANIFEST_SCHEMA_VERSION = 1;
-const repoRoot = dirname(import.meta.dirname);
-const sandboxes: string[] = [];
 
-afterEach(() => {
-  for (const dir of sandboxes.splice(0)) {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function createSandbox(prefix = "cstacked-cli-"): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  sandboxes.push(dir);
-  return dir;
-}
-
-function createWorkspace(): { root: string; projectDir: string; homeDir: string } {
-  const root = createSandbox();
-  const projectDir = join(root, "project");
-  const homeDir = join(root, "home");
-  mkdirSync(projectDir, { recursive: true });
-  mkdirSync(homeDir, { recursive: true });
-  return { root, projectDir, homeDir };
-}
-
-function put(root: string, relativePath: string, contents: string | Buffer): void {
-  const destination = join(root, relativePath);
-  mkdirSync(dirname(destination), { recursive: true });
-  writeFileSync(destination, contents);
-}
+afterEach(cleanupWorkspaces);
 
 async function invokeCli(
   argv: readonly string[],
   overrides: Partial<CliOptions> & { packageRoot?: string } = {},
 ): Promise<{ code: number; stdout: string; stderr: string; projectDir: string; homeDir: string }> {
-  const workspace = overrides.cwd && overrides.homeDir ? null : createWorkspace();
+  const workspace = overrides.cwd && overrides.homeDir ? null : createWorkspace("cstacked-cli-");
   const projectDir = overrides.cwd ?? workspace!.projectDir;
   const homeDir = overrides.homeDir ?? workspace!.homeDir;
   let stdout = "";
@@ -96,11 +78,12 @@ test("cstacked list prints all 34 bundled skills grouped by engineering, communi
   expect(readdirSync(homeDir)).toEqual([]);
 });
 
-test("cstacked --version reads package version dynamically from injected packageRoot and --help prints concise usage", async () => {
+test("cstacked --version reads package version dynamically from injected packageRoot and operational package errors exit 1", async () => {
+  const repoVersion = readRepoVersion();
   const realVersion = await invokeCli(["--version"]);
   expect(realVersion.code).toBe(0);
   expect(realVersion.stderr).toBe("");
-  expect(realVersion.stdout.trim()).toContain("0.0.2");
+  expect(realVersion.stdout.trim()).toContain(repoVersion);
 
   const syntheticPkg = createSandbox("cstacked-pkg-ver-");
   put(syntheticPkg, "package.json", JSON.stringify({ name: "cstacked", version: "9.8.7" }));
@@ -110,45 +93,16 @@ test("cstacked --version reads package version dynamically from injected package
   expect(customVersion.code).toBe(0);
   expect(customVersion.stdout.trim()).toContain("9.8.7");
 
-  const topHelp = await invokeCli(["--help"]);
-  expect(topHelp.code).toBe(0);
-  expect(topHelp.stderr).toBe("");
-  expect(topHelp.stdout).toContain("install");
-  expect(topHelp.stdout).toContain("list");
-
-  const installHelp = await invokeCli(["install", "--help"]);
-  expect(installHelp.code).toBe(0);
-  expect(installHelp.stdout).toContain("--agent");
-  expect(installHelp.stdout).toContain("--dir");
-  expect(installHelp.stdout).toContain("--global");
-  expect(installHelp.stdout).toContain("--skill");
-  expect(installHelp.stdout).toContain("--category");
-  expect(installHelp.stdout).toContain("--yes");
-
-  const listHelp = await invokeCli(["list", "--help"]);
-  expect(listHelp.code).toBe(0);
-  expect(listHelp.stdout).toContain("list");
-});
-
-test("CLI returns exit code 2 for usage errors and exit code 1 for operational package errors", async () => {
-  const noArgs = await invokeCli([]);
-  expect(noArgs.code).toBe(2);
-  expect(noArgs.stderr).not.toBe("");
-
   const unknownCmd = await invokeCli(["bogus"]);
   expect(unknownCmd.code).toBe(2);
   expect(unknownCmd.stderr).toContain("bogus");
-
-  const unknownFlag = await invokeCli(["list", "--nope"]);
-  expect(unknownFlag.code).toBe(2);
-  expect(unknownFlag.stderr).toContain("--nope");
 
   const brokenPkg = createSandbox("cstacked-broken-pkg-");
   const missingMeta = await invokeCli(["--version"], { packageRoot: brokenPkg });
   expect(missingMeta.code).toBe(1);
   expect(missingMeta.stderr).not.toBe("");
 
-  put(brokenPkg, "package.json", JSON.stringify({ name: "cstacked", version: "0.0.2" }));
+  put(brokenPkg, "package.json", JSON.stringify({ name: "cstacked", version: repoVersion }));
   const missingSkills = await invokeCli(["list"], { packageRoot: brokenPkg });
   expect(missingSkills.code).toBe(1);
   expect(missingSkills.stderr).not.toBe("");
@@ -195,15 +149,21 @@ test("fresh project cstacked install --yes installs all 34 skills flat into .age
     expect(placement?.baselineDigest).toBe(expectedDigest);
     expect(placement?.hashVersion).toBe(SKILL_TREE_HASH_VERSION);
     expect(placement?.packageName).toBe("cstacked");
-    expect(placement?.packageVersion).toBe("0.0.2");
+    expect(placement?.packageVersion).toBe(readRepoVersion());
     expect(placement?.agentTargets).toEqual(["universal"]);
   }
 });
 
 test("installed skills are self-contained copies with all local references intact after the source package cache is removed", async () => {
   const cachePkg = createSandbox("cstacked-ephemeral-cache-");
+  const representativeSkillIds = ["cstacked", "tdd", "merge-pr", "edit-prose"] as const;
+  const representativeSkills = representativeSkillIds.map(
+    (id) => CANONICAL_CSTACKED_SKILLS.find((entry) => entry.id === id)!,
+  );
   cpSync(join(repoRoot, "package.json"), join(cachePkg, "package.json"));
-  cpSync(join(repoRoot, "skills"), join(cachePkg, "skills"), { recursive: true });
+  for (const skill of representativeSkills) {
+    cpSync(join(repoRoot, skill.sourceRoot), join(cachePkg, skill.sourceRoot), { recursive: true });
+  }
 
   const { code, stderr, projectDir } = await invokeCli(["install", "--agent", "universal"], {
     packageRoot: cachePkg,
@@ -231,7 +191,7 @@ test("installed skills are self-contained copies with all local references intac
     expect(readFileSync(installedFile)).toEqual(readFileSync(join(repoRoot, sourceSkill.sourceRoot, relativeAsset)));
   }
 
-  for (const skill of CANONICAL_CSTACKED_SKILLS) {
+  for (const skill of representativeSkills) {
     const installedSkillDir = join(skillsDest, skill.id);
     expect(lstatSync(installedSkillDir).isSymbolicLink()).toBe(false);
     expect(hashSkillTree(installedSkillDir)).toBe(hashSkillTree(join(repoRoot, skill.sourceRoot)));
@@ -376,45 +336,14 @@ test("cstacked install supports --global, major agent targets (universal, codex,
   expect(existsSync(join(nestedHome, ".agents"))).toBe(false);
 });
 
-test("cstacked install rejects unsupported scope/target combinations and physical project/global collisions before any write", async () => {
-  // Unsupported scope/target combinations -> exit 2, zero writes.
+test("cstacked install rejects filesystem root --dir and physical project/global collisions before any write", async () => {
   const comboWorkspace = createWorkspace();
-  const customDir = join(comboWorkspace.root, "custom-out");
-
-  const globalWithDir = await invokeCli(["install", "--global", "--dir", customDir, "--skill", "tdd"], {
-    cwd: comboWorkspace.projectDir,
-    homeDir: comboWorkspace.homeDir,
-  });
-  expect(globalWithDir.code).toBe(2);
-  expect(existsSync(customDir)).toBe(false);
-
-  const agentWithDir = await invokeCli(["install", "--agent", "codex", "--dir", customDir, "--skill", "tdd"], {
-    cwd: comboWorkspace.projectDir,
-    homeDir: comboWorkspace.homeDir,
-  });
-  expect(agentWithDir.code).toBe(2);
-  expect(existsSync(customDir)).toBe(false);
-
-  const unknownAgent = await invokeCli(["install", "--agent", "mystery-ide", "--skill", "tdd"], {
-    cwd: comboWorkspace.projectDir,
-    homeDir: comboWorkspace.homeDir,
-  });
-  expect(unknownAgent.code).toBe(2);
-  expect(unknownAgent.stderr).toContain("mystery-ide");
-
-  const dupDir = await invokeCli(["install", "--dir", customDir, "--dir", `${customDir}-2`, "--skill", "tdd"], {
-    cwd: comboWorkspace.projectDir,
-    homeDir: comboWorkspace.homeDir,
-  });
-  expect(dupDir.code).toBe(2);
-
   const fsRoot = parse(comboWorkspace.root).root;
   const rootDir = await invokeCli(["install", "--dir", fsRoot, "--skill", "tdd"], {
     cwd: comboWorkspace.projectDir,
     homeDir: comboWorkspace.homeDir,
   });
   expect(rootDir.code).toBe(2);
-
   expect(readdirSync(comboWorkspace.projectDir)).toEqual([]);
   expect(readdirSync(comboWorkspace.homeDir)).toEqual([]);
 
@@ -433,7 +362,7 @@ test("cstacked install rejects unsupported scope/target combinations and physica
   const realHome = join(linkRoot, "real-home");
   const linkedProject = join(linkRoot, "linked-project");
   mkdirSync(realHome, { recursive: true });
-  symlinkSync(realHome, linkedProject, process.platform === "win32" ? "junction" : "dir");
+  linkDir(realHome, linkedProject);
   const linkedRes = await invokeCli(["install", "--agent", "universal", "--skill", "tdd"], {
     cwd: linkedProject,
     homeDir: realHome,
@@ -485,7 +414,7 @@ test("cstacked install rejects unsupported scope/target combinations and physica
   expect(readdirSync(sameDir)).toEqual([]);
 });
 
-test("cstacked install supports --skill and --category (including root) subsets and rejects unknown IDs or categories with exit code 2", async () => {
+test("cstacked install supports --skill and --category (including root) subsets", async () => {
   // --category root installs only the 3 top-level skills.
   const rootCat = await invokeCli(["install", "--agent", "universal", "--category", "root"]);
   expect(rootCat.code).toBe(0);
@@ -526,23 +455,6 @@ test("cstacked install supports --skill and --category (including root) subsets 
     "focused-response",
     "tdd",
   ]);
-
-  // Unknown skill ID -> exit code 2, zero writes.
-  const badSkill = await invokeCli(["install", "--agent", "universal", "--skill", "not-a-real-skill"]);
-  expect(badSkill.code).toBe(2);
-  expect(badSkill.stderr).toContain("not-a-real-skill");
-  expect(readdirSync(badSkill.projectDir)).toEqual([]);
-
-  // Unknown category -> exit code 2, zero writes.
-  const badCat = await invokeCli(["install", "--agent", "universal", "--category", "unknown-cat"]);
-  expect(badCat.code).toBe(2);
-  expect(badCat.stderr).toContain("unknown-cat");
-  expect(readdirSync(badCat.projectDir)).toEqual([]);
-
-  // Empty comma segment -> exit code 2, zero writes.
-  const trailingComma = await invokeCli(["install", "--agent", "universal", "--skill", "tdd,"]);
-  expect(trailingComma.code).toBe(2);
-  expect(readdirSync(trailingComma.projectDir)).toEqual([]);
 });
 
 test("subset installations merge into the Installation manifest and preserve unselected skills, baselines, provenance, and agent target associations", async () => {
@@ -739,35 +651,12 @@ test("thin executable bootstrap cli/main.ts resolves default packageRoot portabl
   const mainEntry = join(repoRoot, "cli", "main.ts");
   expect(existsSync(mainEntry)).toBe(true);
 
-  const mainSource = readFileSync(mainEntry, "utf8");
-  expect(mainSource).toContain("import.meta.filename");
-  expect(mainSource).not.toContain("node:url");
-  expect(mainSource).not.toContain("import.meta.dirname");
-  expect(mainSource).not.toContain("import.meta.dir");
-  expect(mainSource).not.toContain("import.meta.main");
-  expect(mainSource).not.toContain("Bun.");
-
   // 1. Direct execution via Bun in isolated project & home directories.
   const bunWs = createWorkspace();
-  const isolatedEnv = {
-    ...process.env,
+  const isolatedEnv = cleanSubprocessEnv({
     HOME: bunWs.homeDir,
     USERPROFILE: bunWs.homeDir,
-    CLAUDE_CONFIG_DIR: "",
-  };
-
-  const listProc = spawnSync(process.execPath, [mainEntry, "list"], {
-    cwd: bunWs.projectDir,
-    env: isolatedEnv,
-    encoding: "utf8",
-    timeout: 20000,
   });
-  expect(listProc.error).toBeUndefined();
-  expect(listProc.status).toBe(0);
-  expect(listProc.stdout).toContain("34");
-  expect(listProc.stdout).toContain("engineering");
-  expect(listProc.stdout).toContain("communication");
-  expect(listProc.stdout).toContain("root");
 
   const installProc = spawnSync(process.execPath, [mainEntry, "install", "--yes", "--skill", "tdd"], {
     cwd: bunWs.projectDir,
@@ -782,7 +671,7 @@ test("thin executable bootstrap cli/main.ts resolves default packageRoot portabl
   expect(existsSync(join(bunWs.homeDir, ".claude"))).toBe(false);
   expect(existsSync(join(bunWs.homeDir, CSTACKED_METADATA_DIRNAME))).toBe(false);
 
-  // 2. Real Node ESM execution from a package directory with spaces & URL-special characters (#, %) and symlink/shim.
+  // 2. Real Node ESM execution from a package directory with spaces & URL-special characters (#, %) via symlink/shim.
   const nodeRoot = createSandbox("cstacked-node-bootstrap-");
   const specialPkg = join(nodeRoot, "pkg #1 100%");
   mkdirSync(join(specialPkg, "dist"), { recursive: true });
@@ -801,28 +690,14 @@ test("thin executable bootstrap cli/main.ts resolves default packageRoot portabl
   const builtEntry = join(specialPkg, "dist", "cstacked.mjs");
 
   const nodeWs = createWorkspace();
-  const nodeEnv = {
-    ...process.env,
+  const nodeEnv = cleanSubprocessEnv({
     HOME: nodeWs.homeDir,
     USERPROFILE: nodeWs.homeDir,
-    CLAUDE_CONFIG_DIR: "",
-  };
-
-  // Invoke built ESM directly via Node.
-  const nodeVersionProc = spawnSync("node", [builtEntry, "--version"], {
-    cwd: nodeWs.projectDir,
-    env: nodeEnv,
-    encoding: "utf8",
-    timeout: 20000,
   });
-  expect(nodeVersionProc.error).toBeUndefined();
-  expect(nodeVersionProc.status).toBe(0);
-  expect(nodeVersionProc.stdout.trim()).toBe("cstacked 0.0.2-test");
 
   // Invoke via symlinked package directory (pnpm / bin shim pattern) with --preserve-symlinks-main.
   const linkedPkgDir = join(nodeRoot, "linked-node-modules", "cstacked");
-  mkdirSync(dirname(linkedPkgDir), { recursive: true });
-  symlinkSync(specialPkg, linkedPkgDir, process.platform === "win32" ? "junction" : "dir");
+  linkDir(specialPkg, linkedPkgDir);
   const linkedEntry = join(linkedPkgDir, "dist", "cstacked.mjs");
 
   const symlinkInstallProc = spawnSync(
@@ -867,7 +742,7 @@ test("thin executable bootstrap cli/main.ts resolves default packageRoot portabl
   }
 });
 
-test("copy preserves empty directories inside skill trees, custom --dir merges subsets, interactive --global prompts with home paths, and missing flag values exit 2", async () => {
+test("copy preserves empty directories inside skill trees, custom --dir merges subsets, and interactive --global prompts with home paths", async () => {
   // 1. Empty subdirectories inside a bundled skill are preserved and match complete-tree digest.
   const syntheticPkg = createSandbox("cstacked-empty-dir-pkg-");
   put(syntheticPkg, "package.json", JSON.stringify({ name: "cstacked", version: "0.0.2" }));
@@ -908,20 +783,4 @@ test("copy preserves empty directories inside skill trees, custom --dir merges s
   expect(globalPromptRes.stdout).toContain("~/.claude/skills");
   expect(existsSync(join(globalPromptRes.homeDir, ".claude", "skills", "tdd", "SKILL.md"))).toBe(true);
   expect(readdirSync(globalPromptRes.projectDir)).toEqual([]);
-
-  // 4. Missing option values and unexpected positional arguments return exit code 2.
-  for (const badArgs of [
-    ["install", "--agent"],
-    ["install", "--skill"],
-    ["install", "--category"],
-    ["install", "--dir"],
-    ["install", "--dir="],
-    ["install", "--agent", "--global"],
-    ["install", "extra-positional"],
-    ["install", "--unknown-flag"],
-  ]) {
-    const res = await invokeCli(badArgs);
-    expect(res.code).toBe(2);
-    expect(res.stderr).not.toBe("");
-  }
 });

@@ -1,0 +1,34 @@
+/* ==================== SCROLL REVEAL CHOREOGRAPHY ==================== */
+/* Armed strictly after user scroll (html.js-scroll-armed) so static initial renders remain 100% opaque */
+html.js-scroll-armed [data-reveal]:not(.is-revealed),
+html.js-scroll-armed [data-reveal-item]:not(.is-revealed) {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+html.js-scroll-armed [data-reveal],
+html.js-scroll-armed [data-reveal-item] {
+  transition:
+    opacity 460ms var(--ease-out) var(--stagger, 0ms),
+    transform 460ms var(--ease-out) var(--stagger, 0ms);
+}
+
+html.js-scroll-armed [data-reveal].is-revealed,
+html.js-scroll-armed [data-reveal-item].is-revealed {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  html.js-scroll-armed [data-reveal],
+  html.js-scroll-armed [data-reveal-item] {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}

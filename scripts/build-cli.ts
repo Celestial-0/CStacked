@@ -9,6 +9,11 @@ export const CLI_BUILD_DIR_NAME = dirname(EXPECTED_BIN_PATH);
 export const CLI_BUNDLE_FILENAME = basename(EXPECTED_BIN_PATH);
 export const CLI_BUNDLE_RELATIVE_PATH = EXPECTED_BIN_PATH;
 export const POSIX_NODE_SHEBANG = "#!/usr/bin/env node\n";
+export const CLI_LICENSE_BANNER = [
+  "// CStacked CLI — Copyright (c) 2026 Yash Kumar Singh (Celestial-0)",
+  "// SPDX-License-Identifier: MIT",
+  "",
+].join("\n");
 
 const defaultPackageRoot = dirname(import.meta.dirname);
 const globalObjectNames = new Set(["globalThis", "global", "window", "self"]);
@@ -539,8 +544,11 @@ function normalizeBundleSource(raw: string): string {
   const withoutBom = raw.replace(/^\uFEFF/, "");
   const lfOnly = withoutBom.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const withoutLeadingShebangs = lfOnly.replace(/^(?:#![^\n]*\n)+/, "");
-  const withShebang = `${POSIX_NODE_SHEBANG}${withoutLeadingShebangs}`;
-  return withShebang.endsWith("\n") ? withShebang : `${withShebang}\n`;
+  const withoutLeadingBanner = withoutLeadingShebangs.startsWith(CLI_LICENSE_BANNER)
+    ? withoutLeadingShebangs.slice(CLI_LICENSE_BANNER.length)
+    : withoutLeadingShebangs;
+  const withHeader = `${POSIX_NODE_SHEBANG}${CLI_LICENSE_BANNER}${withoutLeadingBanner}`;
+  return withHeader.endsWith("\n") ? withHeader : `${withHeader}\n`;
 }
 
 export async function buildCliBundle(options: BuildCliOptions = {}): Promise<BuildCliResult> {

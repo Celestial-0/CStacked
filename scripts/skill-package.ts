@@ -3,6 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, posix, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { discoverSkillCollection, isSkillId, walkOrdinaryTree } from "../cli/core/inventory/index.ts";
+import { isMapping } from "./release/process.ts";
+
+export { isMapping };
 
 type Skill = { id: string; sourceRoot: string; entrypoint: string };
 type Inspection = { errors: string[]; skills: Skill[]; files: Set<string>; directories: Set<string>; validRoot: boolean };
@@ -12,11 +15,25 @@ type MarkdownLink = { offset: number; target?: string; missingLabel?: string };
 type Output = Pick<Console, "log" | "error">;
 
 const standardFields = new Set(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
-export const isMapping = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-const isValidSkillId = isSkillId;
 const defaultPackageRoot = dirname(import.meta.dirname);
 const usage = "Usage: bun scripts/skill-package.ts <check|materialize> [package-root]";
+
+export function linesOutsideFences(markdown: string): string[] {
+  let fence: string | undefined;
+  return markdown.split(/\r?\n/).map((line) => {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length
+        && !line.slice(marker[0].length).trim()) fence = undefined;
+      return "";
+    }
+    if (marker) {
+      fence = marker[1];
+      return "";
+    }
+    return line;
+  });
+}
 
 function resolveSkillSourceRoot(filePath: string, knownRoots: ReadonlyMap<string, unknown>): string | undefined {
   const parts = filePath.split("/");
@@ -28,17 +45,7 @@ function resolveSkillSourceRoot(filePath: string, knownRoots: ReadonlyMap<string
 }
 
 function markdownLinks(text: string) {
-  let fence: string | undefined;
-  const visible = text.split("\n").map((line) => {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length
-        && !line.slice(marker[0].length).trim()) fence = undefined;
-      return "";
-    }
-    if (marker) { fence = marker[1]; return ""; }
-    return line;
-  }).join("\n").replace(/(`+)[\s\S]*?\1/g, (code) => code.replace(/[^\n]/g, " "));
+  const visible = linesOutsideFences(text).join("\n").replace(/(`+)[\s\S]*?\1/g, (code) => code.replace(/[^\n]/g, " "));
   const links: MarkdownLink[] = [];
   const labels = new Set<string>();
   const normalizeLabel = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
@@ -137,7 +144,7 @@ function validateSharedReferences(packageRoot: string, inspection: Inspection): 
   }
   const referenceCopies: ReferenceCopy[] = [];
   for (const [id, names] of Object.entries(sharedReferencesBySkill)) {
-    if (!isValidSkillId(id) || !skillsById.has(id)) {
+    if (!isSkillId(id) || !skillsById.has(id)) {
       report(sharedReferenceMapFile, `unknown or invalid skill ID "${id}"`);
       continue;
     }
@@ -197,7 +204,7 @@ function validateSkillFrontmatter(packageRoot: string, skill: Skill, report: Rep
     if (typeof frontmatterData[field] !== "string" || !frontmatterData[field].trim()) report(file, `${field} must be a non-empty string`);
   }
   if (typeof frontmatterData.name === "string") {
-    if (!isValidSkillId(frontmatterData.name)) report(file, "name must use 1–64 lowercase ASCII letters, digits, and single separating hyphens");
+    if (!isSkillId(frontmatterData.name)) report(file, "name must use 1–64 lowercase ASCII letters, digits, and single separating hyphens");
     if (frontmatterData.name !== id) report(file, `name must match directory "${id}"`);
   }
   if (typeof frontmatterData.description === "string" && [...frontmatterData.description].length > 1024) {

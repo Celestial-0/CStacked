@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { linesOutsideFences } from "./skill-package.ts";
 
 const requiredSections = [
   "Goal",
@@ -42,23 +43,6 @@ function errorDetail(error: unknown): string {
 
 function normalizeHeading(value: string) {
   return value.trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-function linesOutsideFences(markdown: string) {
-  let fence: string | undefined;
-  return markdown.split(/\r?\n/).map((line) => {
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length
-        && !line.slice(marker[0].length).trim()) fence = undefined;
-      return "";
-    }
-    if (marker) {
-      fence = marker[1];
-      return "";
-    }
-    return line;
-  });
 }
 
 function headings(markdown: string) {

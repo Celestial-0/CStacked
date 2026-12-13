@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "macros/terminal.html" as terminal %}
+
+{% block title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
+{% block description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock description %}
+{% block og_title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
+{% block og_description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock og_description %}
+{% block active_nav %}skills{% endblock active_nav %}
+
+{% block content %}
+{%- if page is defined -%}
+  {%- set initial_skill_id = page.extra.id -%}
+{%- else -%}
+  {%- set initial_skill_id = section.extra.default_skill -%}
+{%- endif -%}
+{% include "features/skills/explorer.html" %}
+{% endblock content %}
+
+{% block page_data %}
+{%- set sk_sec = get_section(path="skills/_index.md") -%}
+{%- if page is defined -%}
+  {%- set initial_skill_id = page.extra.id -%}
+{%- else -%}
+  {%- set initial_skill_id = sk_sec.extra.default_skill -%}
+{%- endif -%}
+<script id="skills-data" type="application/json">
+{
+  "initialSkillId": {{ initial_skill_id | json_encode() | safe }},
+  "ui": {
+    "countOf": {{ sk_sec.extra.count_of | json_encode() | safe }},
+    "countSingular": {{ sk_sec.extra.count_singular | json_encode() | safe }},
+    "countPlural": {{ sk_sec.extra.count_plural | json_encode() | safe }},
+    "sourcePrefix": {{ sk_sec.extra.inspector.source_prefix | json_encode() | safe }},
+    "installPrefix": {{ sk_sec.extra.inspector.install_prefix | json_encode() | safe }},
+    "installSuffix": {{ sk_sec.extra.inspector.install_suffix | json_encode() | safe }}
+  }
+}
+</script>
+{% endblock page_data %}

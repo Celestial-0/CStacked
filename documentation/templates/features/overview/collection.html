@@ -1,0 +1,61 @@
+{% import "macros/terminal.html" as terminal %}
+{%- set col = section.extra.collection -%}
+{%- set ib = section.extra.install_banner -%}
+<section class="editorial-section container" aria-labelledby="collection-title" data-reveal>
+  <div class="section-header">
+    <h2 class="section-title" id="collection-title">{{ col.title }}</h2>
+    <p class="section-desc">{{ col.desc }}</p>
+  </div>
+
+  <div class="collection-split">
+    <figure class="photo-plate" data-parallax="plate" data-hud-base="{{ col.plate_hud }}" data-hud-algo="{{ col.plate_algo }}">
+      <div class="plate-topbar">
+        <span class="plate-title-tag"><svg class="icon icon-12" aria-hidden="true"><use href="#i-plate-12"/></svg><span>{{ col.plate_tag }}</span></span>
+        <span class="plate-hud">{{ col.plate_hud }}</span>
+      </div>
+      <div class="photo-plate-media">
+        <img class="plate-art-img" src="{{ get_url(path=col.plate_img) }}" alt="{{ col.plate_alt }}" width="{{ col.plate_width }}" height="{{ col.plate_height }}" decoding="async">
+        <span class="plate-reticle" aria-hidden="true"></span>
+      </div>
+      <figcaption>
+        <span>{{ col.plate_caption }}</span>
+        <a href="{{ get_url(path=col.plate_link_path) }}"><span>{{ col.plate_link_label }}</span><svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg></a>
+      </figcaption>
+    </figure>
+
+    <div class="anatomy-stack" data-parallax-col="1">
+      {%- for grp in col.groups %}
+      <a class="anatomy-row is-ink-{{ grp.tone }}" href="{{ get_url(path=grp.href) }}" data-reveal-item style="--stagger:{{ grp.stagger }}">
+        <div class="anatomy-num">
+          <span class="anatomy-swatch is-{{ grp.tone }}" aria-hidden="true"></span>
+          <span class="anatomy-count">{{ grp.count }}</span>
+        </div>
+        <div>
+          <div class="anatomy-name">{{ grp.name }}</div>
+          <p class="anatomy-text">{{ grp.desc_html | safe }}</p>
+        </div>
+        <svg class="icon anatomy-arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+      </a>
+      {%- endfor %}
+    </div>
+  </div>
+
+  <div class="install-banner" data-reveal>
+    <div>
+      <h3>{{ ib.title }}</h3>
+      <p>{{ ib.desc_html | safe }}</p>
+      <div class="install-banner-actions">
+        <a class="btn btn-primary" href="{{ get_url(path=ib.primary_path) }}">
+          <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
+          <span>{{ ib.primary_label }}</span>
+        </a>
+        <a class="btn btn-secondary" href="{{ get_url(path=ib.secondary_path) }}">{{ ib.secondary_label }}</a>
+      </div>
+    </div>
+    <div class="install-banner-routes">
+      {%- for rt in ib.routes %}
+      {{ terminal::well(label=rt.bar, cmd=rt.cmd, sigil=rt.sigil, copy_label=rt.copy_label, copy_aria=rt.copy_aria) }}
+      {%- endfor %}
+    </div>
+  </div>
+</section>

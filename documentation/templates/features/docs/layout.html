@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
+{% block description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock description %}
+{% block og_title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
+{% block og_description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock og_description %}
+{% block active_nav %}docs{% endblock active_nav %}
+
+{% block content %}
+{%- set dsec = get_section(path="docs/_index.md") -%}
+{%- set de = dsec.extra -%}
+{%- if page is defined -%}
+  {%- set doc_page = page -%}
+  {%- set active_doc_slug = page.extra.slug | default(value="") -%}
+{%- else -%}
+  {%- set doc_page = get_page(path="docs/quickstart.md") -%}
+  {%- set active_doc_slug = doc_page.extra.slug -%}
+{%- endif -%}
+<div id="docs" data-page="docs">
+  <section class="container">
+    <div class="docs-layout">
+      <aside class="docs-sidebar">
+        <details open id="docs-nav-details">
+          <summary>{{ de.sidebar_summary }}</summary>
+          <nav class="docs-nav" aria-label="{{ de.nav_aria }}">
+            {%- for grp in de.groups %}
+            <div class="docs-group">
+              <h4 class="docs-group-title">{{ grp.title }}</h4>
+              {%- for link in grp.links %}
+              <a class="docs-nav-link" href="{{ get_url(path=link.path) }}"{% if link.slug == active_doc_slug %} aria-current="page"{% endif %}>{{ link.label }}</a>
+              {%- endfor %}
+            </div>
+            {%- endfor %}
+          </nav>
+        </details>
+      </aside>
+
+      <article class="docs-article" id="docs-article">
+        {% block docs_article %}
+        <h1>{{ doc_page.title }}</h1>
+        <p class="doc-lead">{{ doc_page.description }}</p>
+        {{ doc_page.content | safe }}
+        <div class="doc-footer-nav">
+          <a class="text-action" href="{{ de.source_base_url }}{{ doc_page.extra.source }}" target="_blank" rel="noopener noreferrer">
+            <span>{{ de.view_source }} ({{ doc_page.extra.source }})</span>
+            <svg class="icon icon-12" aria-hidden="true"><use href="#i-external-12"/></svg>
+          </a>
+          <a class="text-action" href="{{ get_url(path=doc_page.extra.footer_link_path) }}">
+            <span>{{ doc_page.extra.footer_link_label }}</span>
+            <svg class="icon icon-12" aria-hidden="true"><use href="#i-{{ doc_page.extra.footer_link_icon }}"/></svg>
+          </a>
+        </div>
+        {% endblock docs_article %}
+      </article>
+
+      <aside class="docs-toc" id="docs-toc" aria-label="{{ de.toc_aria }}">
+        <h4 class="docs-toc-head">{{ de.toc_heading }}</h4>
+        <div id="docs-toc-list">
+          {% block docs_toc %}
+          {%- for h in doc_page.toc %}
+          {%- if h.level == 2 %}
+          <a class="toc-link" href="#{{ h.id }}" data-toc-id="{{ h.id }}"{% if loop.first %} aria-current="true"{% endif %}>{{ h.title }}</a>
+          {%- endif %}
+          {%- endfor %}
+          {% endblock docs_toc %}
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+{% endblock content %}

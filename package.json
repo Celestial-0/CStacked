@@ -1,8 +1,13 @@
 {
   "name": "cstacked",
   "private": false,
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Portable engineering skills guided by Celestial's taste.",
+  "author": {
+    "name": "Yash Kumar Singh (Celestial-0)",
+    "email": "yashkumarsingh.work@gmail.com",
+    "url": "https://github.com/Celestial-0"
+  },
   "license": "(MIT AND CC-BY-4.0)",
   "engines": {
     "node": ">=24.24.0"
@@ -182,6 +187,8 @@
     "typecheck": "bun node_modules/typescript/bin/tsc -p tsconfig.runtime.json --noEmit && bun node_modules/typescript/bin/tsc --noEmit",
     "materialize": "bun scripts/skill-package.ts materialize",
     "validate": "bun scripts/skill-package.ts check",
+    "docs:sync": "bun scripts/docs-sync.ts materialize",
+    "docs:check": "bun scripts/docs-sync.ts check",
     "evaluate": "bun scripts/evaluate.ts",
     "test": "bun test"
   },

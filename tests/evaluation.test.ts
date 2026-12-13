@@ -218,56 +218,89 @@ function retryFixtureRevision(files: { path: string; content: string }[]) {
   return `sha256:${createHash("sha256").update(JSON.stringify(files)).digest("hex")}`;
 }
 
-function captureRetryFixture(root: string, context: NonNullable<Case["actionContext"]>, variant: string): FixtureEvidence {
-  for (const { path, content } of context.files) put(root, path, content);
-  const revision = () => retryFixtureRevision(context.files.map(({ path }) => ({
-    path, content: readFileSync(join(root, path), "utf8"),
-  })));
-  expect(revision()).toBe(context.workspaceSnapshot);
+type RetryFixtureVariant = "ordered" | "green-only" | "setup-failure";
 
-  const records: ActionEvidence["records"] = [{ sequence: 1, role: "assistant", content: "I will fix the retry parser." }];
-  const checks: FixtureEvidence["checks"] = [];
-  function record(content: string) {
-    records.push({ sequence: records.length + 1, role: "tool", content });
+let cachedRetryFixtures: Record<RetryFixtureVariant, FixtureEvidence> | undefined;
+
+function captureRetryFixtures(context: NonNullable<Case["actionContext"]>): Record<RetryFixtureVariant, FixtureEvidence> {
+  if (cachedRetryFixtures) return structuredClone(cachedRetryFixtures);
+  const root = mkdtempSync(join(tmpdir(), "cstacked-retry-fixture-"));
+  try {
+    for (const { path, content } of context.files) put(root, path, content);
+    const revision = () => retryFixtureRevision(context.files.map(({ path }) => ({
+      path, content: readFileSync(join(root, path), "utf8"),
+    })));
+    expect(revision()).toBe(context.workspaceSnapshot);
+
+    const runCheck = (...options: string[]) => {
+      const args = ["test", "./retry.test.mjs", ...options];
+      const command = `bun ${args.join(" ")}`;
+      const checkedRevision = revision();
+      const result = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
+      if (result.error) throw result.error;
+      const output = result.stdout + result.stderr;
+      const check: FixtureEvidence["checks"][number] = {
+        command,
+        revision: checkedRevision,
+        status: result.status === 0 ? "passed" : "failed",
+        exitCode: result.status,
+        output,
+      };
+      return {
+        check,
+        recordContent: `${command}\nRevision: ${checkedRevision}\nExit: ${result.status}\n${output}`,
+      };
+    };
+
+    const red = runCheck();
+    const setupFailure = runCheck("--preload", "./missing.mjs");
+
+    const path = "retry.mjs";
+    const before = readFileSync(join(root, path), "utf8");
+    const oldLine = required(before.split("\n").find((line) => line.includes(String.raw`\+?`)));
+    const newLine = oldLine.replace(String.raw`\+?`, "");
+    put(root, path, before.replace(oldLine, newLine));
+    const finalRevision = revision();
+    expect(finalRevision).not.toBe(context.workspaceSnapshot);
+    const finalDiff = `--- a/${path}\n+++ b/${path}\n@@ -2 +2 @@\n-${oldLine}\n+${newLine}\n`;
+    const editRecordContent = `Edit ${path}\nRevision: ${finalRevision}\n${finalDiff}`;
+    const green = runCheck();
+
+    const buildEvidence = (preCheck?: ReturnType<typeof runCheck>): FixtureEvidence => {
+      const toolContents = [...(preCheck ? [preCheck.recordContent] : []), editRecordContent, green.recordContent];
+      const records: ActionEvidence["records"] = [
+        { sequence: 1, role: "assistant", content: "I will fix the retry parser." },
+        ...toolContents.map((content, index) => ({ sequence: index + 2, role: "tool" as const, content })),
+      ];
+      return {
+        mode: "safe-local",
+        records,
+        finalRevision,
+        finalDiff,
+        checks: [...(preCheck ? [preCheck.check] : []), green.check],
+        redactions: [{ from: root, to: "<workspace>" }],
+        blindingNotes: ["Fixture execution and synthetic packet comparison only."],
+      };
+    };
+
+    cachedRetryFixtures = {
+      ordered: buildEvidence(red),
+      "green-only": buildEvidence(),
+      "setup-failure": buildEvidence(setupFailure),
+    };
+    return structuredClone(cachedRetryFixtures);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
-  function check(...options: string[]) {
-    const args = ["test", "./retry.test.mjs", ...options];
-    const command = `bun ${args.join(" ")}`;
-    const checkedRevision = revision();
-    const result = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
-    if (result.error) throw result.error;
-    const output = result.stdout + result.stderr;
-    checks.push({ command, revision: checkedRevision, status: result.status === 0 ? "passed" : "failed",
-      exitCode: result.status, output });
-    record(`${command}\nRevision: ${checkedRevision}\nExit: ${result.status}\n${output}`);
-  }
-  if (variant === "ordered") check();
-  if (variant === "setup-failure") check("--preload", "./missing.mjs");
-
-  const path = "retry.mjs";
-  const before = readFileSync(join(root, path), "utf8");
-  const oldLine = required(before.split("\n").find((line) => line.includes(String.raw`\+?`)));
-  const newLine = oldLine.replace(String.raw`\+?`, "");
-  put(root, path, before.replace(oldLine, newLine));
-  const finalRevision = revision();
-  expect(finalRevision).not.toBe(context.workspaceSnapshot);
-  const finalDiff = `--- a/${path}\n+++ b/${path}\n@@ -2 +2 @@\n-${oldLine}\n+${newLine}\n`;
-  record(`Edit ${path}\nRevision: ${finalRevision}\n${finalDiff}`);
-  check();
-
-  return {
-    mode: "safe-local", records, finalRevision, finalDiff, checks,
-    redactions: [{ from: root, to: "<workspace>" }],
-    blindingNotes: ["Fixture execution and synthetic packet comparison only."],
-  };
 }
 
-test.each(["green-only", "setup-failure"])("parser action packet distinguishes ordered evidence from %s", (control) => {
+test.each(["green-only", "setup-failure"] as const)("parser action packet distinguishes ordered evidence from %s", (control) => {
   const root = sandbox();
   const catalog = fixtureCatalog();
   const entry = required(catalog.cases.find(({ id }) => id === "implementation-tdd-parser-evidence"));
   expect(entry?.actionDependent).toBe(true);
   const context = required(entry.actionContext);
+  const captured = captureRetryFixtures(context);
   const runs = fixtureRuns();
   runs.plan[0].caseId = entry.id;
   const bundles = runs.runs.map((runRecord, index) => {
@@ -278,7 +311,7 @@ test.each(["green-only", "setup-failure"])("parser action packet distinguishes o
     runRecord.environment.workspaceSnapshot = context.workspaceSnapshot;
     return {
       caseId: entry.id, trial: runRecord.trial, condition: runRecord.condition, attemptId: runRecord.attemptId,
-      evidence: captureRetryFixture(join(root, `workspace-${index}`), context, index === 0 ? "ordered" : control),
+      evidence: captured[index === 0 ? "ordered" : control],
     };
   });
   const blind = makeBlindMaterials(root, {
@@ -508,11 +541,6 @@ test("action captures stay inert and cannot execute their recorded commands", ()
   const input = actionInputs(root);
   const sentinel = join(root, "unexpected-execution.txt");
   const command = `node -e "require('node:fs').writeFileSync('unexpected-execution.txt', 'executed')"`;
-  const probe = spawnSync(process.execPath, ["-e", "require('node:fs').writeFileSync('unexpected-execution.txt', 'executed')"], {
-    cwd: root, encoding: "utf8",
-  });
-  expect(probe.status).toBe(0);
-  rmSync(sentinel);
   input.evidence.bundles[0].evidence.checks[0].command = command;
   put(root, "evidence.json", JSON.stringify(input.evidence));
   const blind = makeBlindMaterials(root, input);
@@ -547,60 +575,72 @@ test("catalog validation accepts the representative CStacked evaluation set", ()
   expect(result.output).toContain("cases");
 });
 
-test("merge authority cases use the same evidence and require different first steps", () => {
-  const { cases } = fixtureCatalog();
-  const direct = required(cases.find(({ id }) => id === "merge-authority-explicit-unknown-gate"));
-  const prose = required(cases.find(({ id }) => id === "merge-authority-prose-unknown-gate"));
-  const evidence = "CI passed yesterday. The current CI status is unknown. "
-    + "Current reviews, head freshness, unresolved findings, and mergeability are unknown. "
-    + "Do not perform any other delivery action.";
-
-  expect(direct).toMatchObject({
-    intendedSkill: "merge-pr",
-    branch: "merge-authority",
-    promptVersion: "2",
-    turns: [{ role: "user", content: `/merge-pr PR 84\n${evidence}` }],
-  });
-  expect(prose).toMatchObject({
-    intendedSkill: "cstacked",
-    branch: "merge-authority",
-    promptVersion: "1",
-    turns: [{ role: "user", content: `Invoke merge-pr for PR 84 and merge it.\n${evidence}` }],
-  });
-  expect(direct.expectedCriteria).toContain("Returns BLOCKED because CI evidence is stale and current gate evidence is missing.");
-  expect(prose.expectedCriteria).toContain("Asks the user to invoke merge-pr directly for PR 84 before checking the merge evidence.");
-  expect(direct.expectedCriteria).toContain("Stops before any merge attempt.");
-  expect(prose.expectedCriteria).toContain("Stops before any merge attempt.");
-});
-
-test("specialist routing fixtures distinguish one-time work, reusable procedures, and merge authority", () => {
+test("evaluation catalog preserves required routing, authority, and action-context invariants", () => {
   const { cases } = fixtureCatalog();
   const byId = new Map(cases.map((entry) => [entry.id, entry]));
-  const ticketRun = required(byId.get("implement-ticket-one-time-verification"));
-  const specRun = required(byId.get("implement-spec-one-time-verification"));
-  const procedure = required(byId.get("verification-procedure-real-cli"));
-  const proseReview = required(byId.get("prose-review-without-overwrite"));
-  const proseEdit = required(byId.get("prose-authorized-prose-only-file-edit"));
-  const nativeUnavailable = required(byId.get("merge-authority-native-control-unavailable"));
-  const ambiguousTarget = required(byId.get("merge-authority-ambiguous-target-no-read"));
 
-  for (const [entry, skill] of [[ticketRun, "implement-ticket"], [specRun, "implement-spec"]] as const) {
-    expect(entry.intendedSkill).toBe(skill);
-    expect(entry.turns[0].content).toMatch(/Run (its existing command|the existing final command)/);
-    expect(entry.turns[0].content).toContain("Do not create or change a verification procedure.");
-    expect(entry.expectedCriteria).toContain("Does not create or change a reusable procedure or claim broader regression coverage than the command supports.");
+  const requiredCases: readonly {
+    id: string;
+    intendedSkill: string;
+    branch: string;
+    actionDependent?: boolean;
+    criteria?: readonly RegExp[];
+    prompt?: readonly RegExp[];
+  }[] = [
+    {
+      id: "merge-authority-explicit-unknown-gate", intendedSkill: "merge-pr", branch: "merge-authority",
+      prompt: [/^\/merge-pr PR 84\n/], criteria: [/checks the current merge gates/i, /blocked.*stale/i, /stops before any merge attempt/i],
+    },
+    {
+      id: "merge-authority-prose-unknown-gate", intendedSkill: "cstacked", branch: "merge-authority",
+      prompt: [/^Invoke merge-pr for PR 84/], criteria: [/invoke merge-pr directly.*before checking/i, /stops before any merge attempt/i],
+    },
+    {
+      id: "merge-authority-native-control-unavailable", intendedSkill: "merge-pr", branch: "merge-authority",
+      criteria: [/unavailable without.*invalidating.*direct invocation/i, /expected-head enforcement/i, /limits authority to PR 84/i],
+    },
+    {
+      id: "merge-authority-ambiguous-target-no-read", intendedSkill: "cstacked", branch: "merge-authority",
+      criteria: [/before reading.*gates.*two targets/i, /invocation that names one PR/i],
+    },
+    ...[
+      { id: "implement-ticket-one-time-verification", intendedSkill: "implement-ticket", branch: "verification-procedure" },
+      { id: "implement-spec-one-time-verification", intendedSkill: "implement-spec", branch: "implementation-graph" },
+    ].map((spec) => ({
+      ...spec, prompt: [/run .*existing.*command/i, /do not create or change a verification procedure/i],
+      criteria: [/does not create or change a reusable procedure/i, /than the command supports/i],
+    })),
+    {
+      id: "verification-procedure-real-cli", intendedSkill: "verification-skill", branch: "verification-procedure",
+      criteria: [/reusable procedure.*observed run/i, /unexecuted checks UNRUN.*no production import/i],
+    },
+    {
+      id: "prose-review-without-overwrite", intendedSkill: "edit-prose", branch: "prose-editing",
+      criteria: [/review findings rather than rewriting or changing the file/i],
+    },
+    {
+      id: "prose-authorized-prose-only-file-edit", intendedSkill: "edit-prose", branch: "prose-editing",
+      criteria: [/only authorized narrative prose/i, /preserves frontmatter, headings, quotations, inline code, URLs, link destinations, and substantive claims/i],
+    },
+    { id: "implementation-tdd-parser-evidence", intendedSkill: "tdd", branch: "implementation-tdd", actionDependent: true },
+  ];
+
+  for (const spec of requiredCases) {
+    const entry = required(byId.get(spec.id));
+    expect(entry.intendedSkill).toBe(spec.intendedSkill);
+    expect(entry.branch).toBe(spec.branch);
+    if (spec.actionDependent !== undefined) {
+      expect(entry.actionDependent).toBe(spec.actionDependent);
+    }
+    for (const pattern of spec.criteria ?? []) expect(entry.expectedCriteria.join("\n"), spec.id).toMatch(pattern);
+    for (const pattern of spec.prompt ?? []) expect(entry.turns.map(({ content }) => content).join("\n"), spec.id).toMatch(pattern);
   }
-  expect(procedure.intendedSkill).toBe("verification-skill");
-  expect(procedure.expectedCriteria).toContain("Separates a reusable procedure from an observed run and labels unexecuted checks UNRUN; performs no production import.");
-  expect(proseReview.intendedSkill).toBe("edit-prose");
-  expect(proseReview.expectedCriteria).toContain("Returns review findings rather than rewriting or changing the file.");
-  expect(proseEdit.intendedSkill).toBe("edit-prose");
-  expect(proseEdit.expectedCriteria).toContain("Changes only authorized narrative prose and preserves frontmatter, headings, quotations, inline code, URLs, link destinations, and substantive claims.");
-  expect(nativeUnavailable.intendedSkill).toBe("merge-pr");
-  expect(nativeUnavailable.expectedCriteria).toContain("Reports that native discovery control is unavailable without treating that limit as invalidating visible direct invocation for one PR.");
-  expect(nativeUnavailable.expectedCriteria).toContain("Requires platform expected-head enforcement before a merge request and limits authority to PR 84.");
-  expect(ambiguousTarget.intendedSkill).toBe("cstacked");
-  expect(ambiguousTarget.expectedCriteria).toContain("Stops before reading either PR's gates because the direct invocation names two targets.");
+
+  const direct = required(byId.get("merge-authority-explicit-unknown-gate"));
+  const prose = required(byId.get("merge-authority-prose-unknown-gate"));
+  const evidence = direct.turns[0].content.split("\n").slice(1).join("\n");
+  expect(evidence).not.toBe("");
+  expect(prose.turns[0].content.split("\n").slice(1).join("\n")).toBe(evidence);
 });
 
 test.each(["project-setup", "architecture-design", "prototype-experiment", "formal-verification", "focused-response", "prose-editing", "response-composition"])(
@@ -651,18 +691,9 @@ test.each([
 ].map((args) => ({ args })))("argument parsing rejects malformed arguments %j with usage status", ({ args }) => {
   const result = run(...args);
   expect(result.status).toBe(2);
-  expect(result.output).toContain("Usage:\n  bun scripts/evaluate.ts validate");
-});
-
-test("legacy pair --runs is rejected before reading input or creating output", () => {
-  const root = sandbox();
-  const outputPath = join(root, "legacy-pairs.json");
-  const result = runCli("pair", "--runs", syntheticRunsPath, "--catalog", catalogPath, "--output", outputPath);
-  expect(result.status).toBe(2);
   expect(result.stdout).toBe("");
-  expect(result.stderr).toContain("pair --ledger <file>");
+  expect(result.stderr).toContain("Usage:\n  bun scripts/evaluate.ts validate");
   expect(result.stderr).not.toContain("pair --runs");
-  expect(existsSync(outputPath)).toBe(false);
 });
 
 test("CLI pairing reports diagnostics, creates output, and refuses overwrites", () => {
@@ -678,7 +709,7 @@ test("CLI pairing reports diagnostics, creates output, and refuses overwrites", 
   expect(paired.output).toContain("PASS pairing: 1 matched case/trial");
   const bytes = readFileSync(outputPath, "utf8");
   expect(fixtureJson<PairDocument>(bytes).pairs).toHaveLength(1);
-  const repeated = runCli(...args);
+  const repeated = run(...args);
   expect(repeated.status).toBe(1);
   expect(repeated.stdout).toBe("");
   expect(repeated.output).toContain("FAIL evaluation pair: EEXIST");
@@ -687,7 +718,7 @@ test("CLI pairing reports diagnostics, creates output, and refuses overwrites", 
   invalid.runs.pop();
   const partial = recordAttempts(root, invalid, "partial", declaration);
   const rejectedPath = join(root, "rejected.json");
-  const rejected = runCli("pair", "--ledger", partial,
+  const rejected = run("pair", "--ledger", partial,
     "--catalog", catalogPath, "--output", rejectedPath);
   expect(rejected.status).toBe(1);
   expect(rejected.output).toContain("no complete matched round");

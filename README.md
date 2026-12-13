@@ -13,11 +13,12 @@ CStacked uses a split license (`(MIT AND CC-BY-4.0)`):
 
 - **Skills and written content (CC BY 4.0):** The written skills, references,
   README content, and reference-only adapter documentation are licensed under
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by Celestial-0. You
-  may use, adapt, and redistribute them, including commercially, provided that
-  you credit CStacked and Celestial-0, link to the license, and indicate changes.
-  Each skill includes a local `NOTICE.md` so the attribution travels with
-  standalone skill installations.
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by Yash Kumar Singh
+  (Celestial-0). You may use, adapt, and redistribute them, including
+  commercially, provided that you credit CStacked and Yash Kumar Singh
+  (Celestial-0), link to the license, and indicate changes. Each skill includes
+  a local `NOTICE.md` so the attribution travels with standalone skill
+  installations.
 - **CLI executable, TypeScript source, and repository tooling (MIT):** The
   published `cstacked` CLI executable (`dist/cstacked.mjs`), TypeScript source
   code, scripts, tests, workflows, and other repository tooling are licensed
@@ -25,8 +26,9 @@ CStacked uses a split license (`(MIT AND CC-BY-4.0)`):
 
 Suggested attribution for written skill content:
 
-> Adapted from [CStacked by Celestial-0](https://github.com/Celestial-0/CStacked),
-> licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+> Adapted from [CStacked](https://github.com/Celestial-0/CStacked) by Yash Kumar
+> Singh (Celestial-0), licensed under
+> [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 > Changes: describe your changes here.
 
 See [LICENSE.md](LICENSE.md) for the complete arrangement. The attribution
@@ -36,7 +38,7 @@ output an adaptation.
 
 ## Install
 
-`cstacked@0.0.2` supports two independent installation routes for the same
+`cstacked@0.0.3` supports two independent installation routes for the same
 34-skill CStacked collection. The commands below apply after an approved public
 release; preparing this checkout does not publish it.
 
@@ -133,11 +135,11 @@ node dist/cstacked.mjs list
 node dist/cstacked.mjs install --yes
 ```
 
-For a locally packed npm archive (`cstacked-0.0.2.tgz`), install it with scripts
+For a locally packed npm archive (`cstacked-0.0.3.tgz`), install it with scripts
 disabled in an isolated consumer or invoke its `cstacked` binary directly:
 
 ```sh
-npm install --no-save /absolute/path/to/cstacked-0.0.2.tgz --ignore-scripts
+npm install --no-save /absolute/path/to/cstacked-0.0.3.tgz --ignore-scripts
 npx --no-install cstacked list
 ```
 
@@ -145,7 +147,7 @@ npx --no-install cstacked list
 
 The package ships all 34 skill directories with their local references and
 per-skill notices, the standalone CLI executable (`dist/cstacked.mjs`), and
-[reference-only host adapters](adapters/README.md). For `0.0.2`, files under
+[reference-only host adapters](adapters/README.md). For `0.0.3`, files under
 `adapters/` are **reference-only documentation**: `cstacked install` does not
 automatically mutate host application configuration files or apply adapter
 frontmatter overrides. See the
@@ -167,3 +169,49 @@ guide for the current-user and verification requirements.
 The npm archive excludes development scripts, tests, internal workflows,
 evaluation records, and canonical shared-reference sources; every installed
 skill already contains the local copies it needs.
+
+## Documentation website
+
+The Zola site in `documentation/` is configured for
+<https://celestial-0.github.io/CStacked/>. The
+[Pages workflow](.github/workflows/pages.yml) checks documentation parity,
+runs the documentation tests, and builds the site on pull requests and pushes
+to `main`. Pushes to `main` deploy the generated site to GitHub Pages. The
+workflow can also be run manually from `main`.
+
+Before the first deployment, open the repository's
+[Pages settings](https://github.com/Celestial-0/CStacked/settings/pages) and set
+**Build and deployment → Source** to **GitHub Actions**. The workflow uses the
+`github-pages` environment and the built-in `GITHUB_TOKEN`; no personal access
+token is needed.
+
+For a local preview, install Zola **0.22.0** and use Bun **1.4.5**:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run docs:check
+zola --root documentation serve
+```
+
+Generated files in `documentation/public/` are gitignored. If collection data
+changes, run `bun run docs:sync` and include the updated documentation data in
+the same commit.
+
+## npm releases
+
+The [npm release workflow](.github/workflows/release.yml) publishes automatically
+when a new stable version tag such as `v0.0.3` is pushed. The tag must match
+`package.json` and point to a commit already on `main`. It runs the package
+checks, verifies the exact archive under both supported Node versions and Bun,
+then publishes that archive to npm with provenance and the `latest` dist-tag.
+
+Configure the `npm` GitHub environment and npm trusted publisher for
+`Celestial-0/CStacked`, workflow `release.yml`, environment `npm`, with permission
+to run `npm publish`. Allow `v*` tags in the environment's deployment rules. The
+package must already exist on npm, and the version being released must be unused.
+Once the matching version is committed to `main`, create and push the tag:
+
+```sh
+git tag -a v0.0.3 -m "Release 0.0.3"
+git push origin v0.0.3
+```

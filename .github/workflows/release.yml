@@ -1,14 +1,14 @@
 name: Publish stable npm release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: npm-stable-${{ github.event.release.tag_name }}
+  group: npm-stable-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -19,8 +19,8 @@ env:
 
 jobs:
   build:
-    if: github.repository == 'Celestial-0/CStacked'
-    runs-on: ubuntu-26.04
+    if: github.repository == 'Celestial-0/CStacked' && github.event.deleted == false
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -41,7 +41,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
-      - name: Validate stable event, immutable release, and approved commit
+      - name: Validate new stable tag and approved commit
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -97,7 +97,7 @@ jobs:
   publish:
     needs: build
     if: github.repository == 'Celestial-0/CStacked'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: npm
     permissions:

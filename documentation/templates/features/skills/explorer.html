@@ -1,0 +1,118 @@
+{% import "macros/terminal.html" as terminal %}
+{%- set sk_sec = get_section(path="skills/_index.md") -%}
+{%- set e = sk_sec.extra -%}
+{%- set ins = e.inspector -%}
+{%- set active_id = initial_skill_id | default(value=e.default_skill) -%}
+{%- set init_sk = get_page(path="skills/" ~ active_id ~ ".md") -%}
+<section id="skills" data-page="skills" data-initial-skill="{{ active_id }}" class="page-shell container" aria-labelledby="skills-heading">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title" id="skills-heading" tabindex="-1">{{ e.heading }}</h1>
+      <p class="page-lead">{{ e.lead }}</p>
+    </div>
+    <a class="btn btn-secondary" href="{{ get_url(path=e.cta_cli_path) }}">
+      <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
+      <span>{{ e.cta_cli }}</span>
+    </a>
+  </div>
+
+  <div class="explorer-controls">
+    <div class="explorer-search-row">
+      <label class="search-box">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="sr-only">{{ e.search_sr }}</span>
+        <input id="explorer-search" type="search" autocomplete="off" spellcheck="false" placeholder="{{ e.search_placeholder }}" aria-controls="explorer-list">
+      </label>
+      <select class="source-filter-select" id="explorer-source-filter" aria-label="{{ e.source_filter_aria }}">
+        {%- for opt in e.source_options %}
+        <option value="{{ opt.value }}">{{ opt.label }}</option>
+        {%- endfor %}
+      </select>
+      <button class="btn btn-quiet" type="button" id="explorer-clear" disabled>{{ e.clear_label }}</button>
+    </div>
+
+    <div class="filter-strip">
+      <div class="filter-pills" id="explorer-purpose-filters" role="group" aria-label="{{ e.purpose_group_aria }}">
+        {%- for pill in e.purpose_pills %}
+        <button class="filter-pill" type="button" data-purpose="{{ pill.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}">{% if pill.icon %}<svg class="icon" aria-hidden="true"><use href="#i-{{ pill.icon }}"/></svg>{% endif %}<span>{{ pill.label }}</span>{% if pill.count %} <span class="filter-pill-count">{{ pill.count }}</span>{% endif %}</button>
+        {%- endfor %}
+      </div>
+      <span class="explorer-count" id="explorer-count" role="status">{{ e.count_default }}</span>
+    </div>
+  </div>
+
+  <div class="explorer-plate" id="explorer-plate">
+    <div class="skill-index" id="explorer-list-wrap">
+      <div class="skill-index-head" aria-hidden="true">
+        <span>{{ e.col_id }}</span>
+        <span>{{ e.col_summary }}</span>
+        <span style="text-align:right">{{ e.col_phase }}</span>
+      </div>
+      <div class="skill-list-body" id="explorer-list">
+        {%- for sk in sk_sec.pages %}
+        {%- set is_sel = sk.extra.id == active_id %}
+        <button class="skill-row" type="button" data-skill="{{ sk.extra.id }}" data-purpose="{{ sk.extra.category }}" data-source="{{ sk.extra.source_group }}" aria-pressed="{% if is_sel %}true{% else %}false{% endif %}" aria-controls="skill-inspector">
+          <span class="skill-row-id">
+            <span class="phase-glyph is-sm{% if sk.extra.tone is defined and sk.extra.tone != 'default' %} is-{{ sk.extra.tone }}{% endif %}" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-{{ sk.extra.icon }}"/></svg></span>
+            <span>{{ sk.extra.id }}</span>
+          </span>
+          <span class="skill-row-summary">{{ sk.extra.summary }}</span>
+          <span class="skill-row-purpose">{{ sk.extra.category }}</span>
+        </button>
+        {%- endfor %}
+      </div>
+      <div class="empty-state" id="explorer-empty" hidden>
+        <p class="empty-title">{{ e.empty_title }}</p>
+        <p>{{ e.empty_body }}</p>
+        <button class="btn btn-secondary" type="button" id="explorer-reset">{{ e.empty_reset }}</button>
+      </div>
+    </div>
+
+    <aside class="skill-inspector" id="skill-inspector" aria-labelledby="ins-skill-title" tabindex="-1">
+      <div>
+        <div class="inspector-head-row">
+          <div class="inspector-title-wrap">
+            <span class="phase-glyph{% if init_sk.extra.tone is defined and init_sk.extra.tone != 'default' %} is-{{ init_sk.extra.tone }}{% endif %}" id="ins-phase-glyph" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-{{ init_sk.extra.icon }}"/></svg></span>
+            <h2 class="inspector-title" id="ins-skill-title">{{ init_sk.extra.id }}</h2>
+          </div>
+          <button class="inspector-back" type="button" id="ins-back-btn"><svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-left-12"/></svg><span>{{ ins.back_label }}</span></button>
+        </div>
+        <div class="inspector-badges">
+          <span class="badge badge-teal" id="ins-phase-badge">{{ init_sk.extra.category }}</span>
+          <span class="badge badge-neutral" id="ins-source-badge">{{ ins.source_prefix }}{{ init_sk.extra.source_group }}</span>
+        </div>
+        <p class="inspector-summary" id="ins-skill-summary">{{ init_sk.extra.summary }}</p>
+      </div>
+
+      <div class="authority-callout" id="ins-authority-box">
+        <svg class="icon" id="ins-authority-icon" aria-hidden="true" style="margin-top:2px;"><use href="#i-{% if init_sk.extra.gate_tier is defined and init_sk.extra.gate_tier == 'hard-gate' %}lock{% else %}shield{% endif %}"/></svg>
+        <div>
+          <strong>{{ ins.authority_heading }}</strong>
+          <span id="ins-authority-text">{{ init_sk.extra.authority }}</span>
+        </div>
+      </div>
+
+      <dl class="inspector-dl">
+        <dt>{{ ins.when_label }}</dt>
+        <dd id="ins-when">{{ init_sk.extra.when }}</dd>
+        <dt>{{ ins.output_label }}</dt>
+        <dd id="ins-output">{{ init_sk.extra.output }}</dd>
+      </dl>
+
+      {{ terminal::well(label=ins.prompt_bar, cmd=init_sk.extra.example, sigil=ins.prompt_sigil, copy_label=s.copy_label, copy_id="ins-copy-prompt", body_id="ins-example") }}
+
+      {{ terminal::well(label=ins.install_bar, cmd=init_sk.extra.install_cmd, sigil=ins.install_sigil, copy_label=s.copy_label, copy_id="ins-copy-install", body_id="ins-install-cmd") }}
+
+      <div class="inspector-actions">
+        <a class="btn btn-secondary" id="ins-send-to-cli" href="{{ get_url(path='/cli/') }}?skill={{ init_sk.extra.id }}">
+          <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
+          <span>{{ ins.send_to_cli }}</span>
+        </a>
+        <div style="display:flex;gap:14px;align-items:center;">
+          <a class="text-action" id="ins-doc-link" href="{{ get_url(path='/docs/skills/' ~ init_sk.extra.id ~ '/') }}"><span>{{ ins.full_guide }}</span> <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg></a>
+          <a class="text-action" id="ins-source-link" href="{{ init_sk.extra.source_url }}" target="_blank" rel="noopener noreferrer"><span>{{ ins.source_link }}</span> <svg class="icon icon-12" aria-hidden="true"><use href="#i-external-12"/></svg></a>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>

@@ -1,0 +1,21 @@
+<div class="palette-backdrop" id="palette-backdrop" hidden>
+  <div class="palette-dialog" id="palette-dialog" role="dialog" aria-modal="true" aria-labelledby="palette-label">
+    <div class="palette-input-row">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <label class="sr-only" id="palette-label" for="palette-input">{{ s.palette.label }}</label>
+      <input class="palette-input" id="palette-input" type="text" role="combobox" aria-haspopup="grid" aria-autocomplete="list" aria-expanded="false" aria-controls="palette-results" autocomplete="off" spellcheck="false" placeholder="{{ s.palette.placeholder }}">
+      <button class="palette-close" type="button" id="palette-close" aria-label="{{ s.palette.close_aria }}">{{ s.palette.close_label }}</button>
+    </div>
+    <div class="palette-results" id="palette-results" role="grid" aria-label="{{ s.palette.results_aria }}"></div>
+    <div class="palette-empty" id="palette-empty" hidden></div>
+    <div class="palette-foot">
+      <div class="palette-hints">
+        <span><kbd class="kbd"><svg class="icon icon-12" aria-hidden="true"><use href="#i-key-ud-12"/></svg></kbd> {{ s.palette.hint_nav }}</span>
+        <span><kbd class="kbd"><svg class="icon icon-12" aria-hidden="true"><use href="#i-key-enter-12"/></svg></kbd> {{ s.palette.hint_open }}</span>
+        <span><kbd class="kbd"><svg class="icon icon-12" aria-hidden="true"><use href="#i-key-tab-12"/></svg></kbd> {{ s.palette.hint_cycle }}</span>
+        <span><kbd class="kbd">{{ s.palette.hint_esc }}</kbd> {{ s.palette.hint_close }}</span>
+      </div>
+      <span id="palette-count" aria-live="polite" aria-atomic="true">{{ s.palette.count_default }}</span>
+    </div>
+  </div>
+</div>

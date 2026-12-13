@@ -411,6 +411,16 @@ test.each<[string, (pkg: string) => void, string]>([
     "skills/engineering/beta/Skill.md",
   ],
   [
+    "invalid uppercase skill ID",
+    (pkg) => put(pkg, "skills/Upper/SKILL.md", "# Bad skill ID\n"),
+    "skills/Upper: invalid skill path",
+  ],
+  [
+    "missing skill entrypoint",
+    (pkg) => put(pkg, "skills/missing/README.md", "# Missing entrypoint\n"),
+    "skills/missing/SKILL.md: missing skill entrypoint",
+  ],
+  [
     "invalid uppercase category name",
     (pkg) => put(pkg, "skills/Engineering/beta/SKILL.md", "# Bad category\n"),
     "skills/Engineering",

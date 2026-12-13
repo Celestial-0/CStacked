@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -9,10 +8,10 @@ import {
   listOrdinaryFiles,
 } from "../../cli/core/inventory/index.ts";
 import { assertValidCliBundle } from "../build-cli.ts";
-import { isMapping, runSkillPackage } from "../skill-package.ts";
+import { runSkillPackage } from "../skill-package.ts";
 import { EXPECTED_BIN_PATH, NPM_PACKAGE_NAME, PINNED_SKILLS_VERSION } from "./contract.ts";
-import { checkNpmArtifact, type ArchiveVerificationMode } from "./archive.ts";
-import { ensure, run, runWithResult } from "./process.ts";
+import { checkNpmArtifact, sha256, type ArchiveVerificationMode } from "./archive.ts";
+import { ensure, isMapping, run, runAsync, runWithResultAsync } from "./process.ts";
 
 export interface VerifyNpmArtifactOptions {
   readonly archiveMode?: ArchiveVerificationMode;
@@ -33,7 +32,6 @@ export interface VerifyNpmArtifactSummary {
 }
 
 const verifierRepoRoot = resolve(import.meta.dirname, "../..");
-const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 function isolatedConsumerEnv(homeDir: string): NodeJS.ProcessEnv {
   return {
@@ -103,7 +101,7 @@ function assertCompleteTreeParity(
   );
 }
 
-function verifyPackedCliUnderRuntime(options: {
+async function verifyPackedCliUnderRuntime(options: {
   readonly runtimeLabel: "node" | "bun";
   readonly runtimeExecutable: string;
   readonly installedBin: string;
@@ -111,7 +109,7 @@ function verifyPackedCliUnderRuntime(options: {
   readonly expectedVersion: string;
   readonly expectedSkillIds: readonly string[];
   readonly sandbox: string;
-}): void {
+}): Promise<void> {
   const { runtimeLabel, runtimeExecutable, installedBin, installedPackage, expectedVersion, expectedSkillIds, sandbox } = options;
   const runtimeRoot = join(sandbox, `runtime-${runtimeLabel}`);
   const projectDir = join(runtimeRoot, "project");
@@ -120,17 +118,17 @@ function verifyPackedCliUnderRuntime(options: {
   mkdirSync(homeDir, { recursive: true });
   const env = isolatedConsumerEnv(homeDir);
 
-  const runCliCmd = (args: string[], cwd = projectDir) => runWithResult(runtimeExecutable, [installedBin, ...args], cwd, env);
+  const runCliCmd = (args: string[], cwd = projectDir) => runWithResultAsync(runtimeExecutable, [installedBin, ...args], cwd, env);
   const unexpectedHomeEntries = () =>
     readdirSync(homeDir).filter((entry) => entry !== ".npm-cache" && !(runtimeLabel === "bun" && entry === ".bun"));
 
-  const versionRes = runCliCmd(["--version"]);
+  const versionRes = await runCliCmd(["--version"]);
   ensure(
     versionRes.status === 0 && versionRes.stderr === "" && versionRes.stdout.trim() === `cstacked ${expectedVersion}`,
     `${runtimeLabel} --version failed: ${versionRes.stderr || versionRes.stdout}`,
   );
 
-  const listRes = runCliCmd(["list"]);
+  const listRes = await runCliCmd(["list"]);
   ensure(listRes.status === 0 && listRes.stderr === "", `${runtimeLabel} list failed: ${listRes.stderr || listRes.stdout}`);
   ensure(
     listRes.stdout.includes(`CStacked skills (${expectedSkillIds.length}):`)
@@ -145,7 +143,7 @@ function verifyPackedCliUnderRuntime(options: {
   ensure(readdirSync(projectDir).length === 0, `${runtimeLabel} list unexpectedly wrote to project directory`);
   ensure(unexpectedHomeEntries().length === 0, `${runtimeLabel} list unexpectedly wrote to home directory`);
 
-  const installRes = runCliCmd(["install", "--agent", "codex", "--yes"]);
+  const installRes = await runCliCmd(["install", "--agent", "codex", "--yes"]);
   ensure(
     installRes.status === 0 && installRes.stderr === "" && installRes.stdout.includes(`Installed ${expectedSkillIds.length} CStacked skill(s)`),
     `${runtimeLabel} install failed: ${installRes.stderr || installRes.stdout}`,
@@ -164,7 +162,7 @@ function verifyPackedCliUnderRuntime(options: {
   }
   ensure(unexpectedHomeEntries().length === 0, `${runtimeLabel} project install unexpectedly touched home directory`);
 
-  const cleanStatusRes = runCliCmd(["status", "--agent", "codex"]);
+  const cleanStatusRes = await runCliCmd(["status", "--agent", "codex"]);
   ensure(
     cleanStatusRes.status === 0 && cleanStatusRes.stdout.includes("[clean]") && !cleanStatusRes.stdout.includes("[edited]"),
     `${runtimeLabel} clean status failed: ${cleanStatusRes.stderr || cleanStatusRes.stdout}`,
@@ -174,16 +172,16 @@ function verifyPackedCliUnderRuntime(options: {
   const tddSkillFile = join(installedSkillsDir, "tdd", "SKILL.md");
   writeFileSync(tddSkillFile, `${readFileSync(tddSkillFile, "utf8")}\n<!-- consumer drift check -->\n`, "utf8");
 
-  const dirtyStatusRes = runCliCmd(["status", "--agent", "codex"]);
+  const dirtyStatusRes = await runCliCmd(["status", "--agent", "codex"]);
   ensure(
     dirtyStatusRes.status === 0 && dirtyStatusRes.stdout.includes("[edited]") && dirtyStatusRes.stdout.includes("tdd"),
     `${runtimeLabel} dirty status did not report edited tdd: ${dirtyStatusRes.stderr || dirtyStatusRes.stdout}`,
   );
 
-  const refusedRestoreRes = runCliCmd(["restore", "--skill", "tdd", "--agent", "codex", "--yes"]);
+  const refusedRestoreRes = await runCliCmd(["restore", "--skill", "tdd", "--agent", "codex", "--yes"]);
   ensure(refusedRestoreRes.status === 1, `${runtimeLabel} restore --yes must refuse edited skill without --force`);
 
-  const forcedRestoreRes = runCliCmd(["restore", "--skill", "tdd", "--agent", "codex", "--force"]);
+  const forcedRestoreRes = await runCliCmd(["restore", "--skill", "tdd", "--agent", "codex", "--force"]);
   ensure(forcedRestoreRes.status === 0, `${runtimeLabel} restore --force failed: ${forcedRestoreRes.stderr || forcedRestoreRes.stdout}`);
   assertCompleteTreeParity(
     `${runtimeLabel} restored tdd`,
@@ -191,12 +189,12 @@ function verifyPackedCliUnderRuntime(options: {
     join(installedSkillsDir, "tdd"),
   );
 
-  const uninstallOneRes = runCliCmd(["uninstall", "--skill", "tdd", "--agent", "codex", "--yes"]);
+  const uninstallOneRes = await runCliCmd(["uninstall", "--skill", "tdd", "--agent", "codex", "--yes"]);
   ensure(uninstallOneRes.status === 0, `${runtimeLabel} uninstall --skill tdd failed: ${uninstallOneRes.stderr || uninstallOneRes.stdout}`);
   ensure(!existsSync(join(installedSkillsDir, "tdd")), `${runtimeLabel} uninstall did not remove tdd`);
   ensure(readdirSync(installedSkillsDir).length === expectedSkillIds.length - 1, `${runtimeLabel} uninstall removed unexpected skills`);
 
-  const reinstallOneRes = runCliCmd(["install", "--skill", "tdd", "--agent", "codex", "--yes"]);
+  const reinstallOneRes = await runCliCmd(["install", "--skill", "tdd", "--agent", "codex", "--yes"]);
   ensure(reinstallOneRes.status === 0, `${runtimeLabel} reinstall tdd failed: ${reinstallOneRes.stderr || reinstallOneRes.stdout}`);
   assertCompleteTreeParity(
     `${runtimeLabel} reinstalled tdd`,
@@ -206,7 +204,7 @@ function verifyPackedCliUnderRuntime(options: {
 
   // Verify isolated global install + status + uninstall across all 3 categories.
   const globalSkills = ["tdd", "cstacked", "edit-prose"] as const;
-  const globalInstallRes = runCliCmd(["install", "--global", "--agent", "claude-code", "--skill", "tdd", "--skill", "cstacked", "--skill", "edit-prose", "--yes"]);
+  const globalInstallRes = await runCliCmd(["install", "--global", "--agent", "claude-code", "--skill", "tdd", "--skill", "cstacked", "--skill", "edit-prose", "--yes"]);
   ensure(globalInstallRes.status === 0, `${runtimeLabel} global install failed: ${globalInstallRes.stderr || globalInstallRes.stdout}`);
   for (const id of globalSkills) {
     const canonical = CANONICAL_CSTACKED_SKILLS.find((skill) => skill.id === id)!;
@@ -216,20 +214,135 @@ function verifyPackedCliUnderRuntime(options: {
       join(homeDir, ".claude", "skills", id),
     );
   }
-  const globalStatusRes = runCliCmd(["status", "--global", "--agent", "claude-code"]);
+  const globalStatusRes = await runCliCmd(["status", "--global", "--agent", "claude-code"]);
   ensure(globalStatusRes.status === 0 && globalStatusRes.stdout.includes("[clean]"), `${runtimeLabel} global status failed`);
-  const globalUninstallRes = runCliCmd(["uninstall", "--global", "--agent", "claude-code", "--yes"]);
+  const globalUninstallRes = await runCliCmd(["uninstall", "--global", "--agent", "claude-code", "--yes"]);
   ensure(globalUninstallRes.status === 0, `${runtimeLabel} global uninstall failed`);
   for (const id of globalSkills) {
     ensure(!existsSync(join(homeDir, ".claude", "skills", id)), `${runtimeLabel} global uninstall left ${id}`);
   }
 }
 
-export function verifyNpmArtifact(
+async function verifySkillsParity(options: {
+  readonly packageRoot: string;
+  readonly skillsRepoRoot?: string;
+  readonly nodeExecutable: string;
+  readonly installedBin: string;
+  readonly installedPackage: string;
+  readonly expectedSkillCount: number;
+  readonly expectedSkillIds: readonly string[];
+  readonly consumer: string;
+  readonly consumerHome: string;
+  readonly consumerEnv: NodeJS.ProcessEnv;
+  readonly sandbox: string;
+}): Promise<typeof PINNED_SKILLS_VERSION> {
+  const {
+    packageRoot,
+    skillsRepoRoot,
+    nodeExecutable,
+    installedBin,
+    installedPackage,
+    expectedSkillCount,
+    expectedSkillIds,
+    consumer,
+    consumerHome,
+    consumerEnv,
+    sandbox,
+  } = options;
+
+  // Install the full collection into the consumer via packed cstacked CLI so we can verify both parity and post-removal self-containment.
+  await runAsync(nodeExecutable, [installedBin, "install", "--agent", "codex", "--yes"], consumer, consumerEnv);
+
+  const skillsCliPath = resolvePinnedSkillsCli(packageRoot, skillsRepoRoot);
+  const parityProject = join(sandbox, "skills-parity-project");
+  const parityHome = join(sandbox, "skills-parity-home");
+  mkdirSync(parityProject, { recursive: true });
+  mkdirSync(parityHome, { recursive: true });
+  const parityEnv = isolatedConsumerEnv(parityHome);
+  const runSkills = (args: string[]) => runAsync(nodeExecutable, [skillsCliPath, ...args], parityProject, parityEnv);
+
+  const skillsParityVersion = (await runSkills(["--version"])).trim();
+  ensure(skillsParityVersion === PINNED_SKILLS_VERSION, `skills CLI version mismatch: ${skillsParityVersion}`);
+  ensure(skillList(await runSkills(["list", "--agent", "codex", "--json"])).length === 0, "skills parity project must start empty");
+
+  const discovery = (await runSkills(["add", installedPackage, "--list", "--bypass-audit"])).replace(/\x1b\[[0-9;]*m/g, "");
+  ensure(new RegExp(`Found ${expectedSkillCount} skills`).test(discovery), `skills CLI did not discover all ${expectedSkillCount} skills`);
+  for (const id of expectedSkillIds) {
+    ensure(new RegExp(`(?:^|\\s)${id}(?:\\s|$)`).test(discovery), `skill discovery missing ${id}`);
+  }
+
+  await runSkills(["add", installedPackage, "--skill", "*", "--agent", "codex", "--yes", "--copy", "--bypass-audit"]);
+  const installedBySkills = skillList(await runSkills(["list", "--agent", "codex", "--json"]));
+  ensure(
+    JSON.stringify(installedBySkills.map((skill) => skill.name).sort()) === JSON.stringify(expectedSkillIds),
+    "skills CLI installed a different collection",
+  );
+  for (const skill of installedBySkills) {
+    const hostAgentsValid = skill.agents == null || (Array.isArray(skill.agents)
+      && (skill.agents.length === 0 || skill.agents.includes("Codex")));
+    ensure(
+      typeof skill.name === "string" && typeof skill.path === "string" && skill.scope === "project" && hostAgentsValid
+        && relative(join(parityProject, ".agents", "skills"), skill.path).replaceAll("\\", "/") === skill.name,
+      "skill installation scope mismatch",
+    );
+  }
+
+  // Complete-tree route parity against the pinned offline skills CLI (all 34 project skills).
+  for (const skill of CANONICAL_CSTACKED_SKILLS) {
+    assertCompleteTreeParity(
+      `project route parity (${skill.id})`,
+      join(parityProject, ".agents", "skills", skill.id),
+      join(consumer, ".agents", "skills", skill.id),
+    );
+  }
+
+  // Global parity across both built-in target roots and all three categories.
+  const representativeGlobalSkills = ["tdd", "cstacked", "edit-prose"] as const;
+  await runAsync(
+    nodeExecutable,
+    [installedBin, "install", "--global", "--agent", "codex", "--agent", "claude-code", "--skill", "tdd", "--skill", "cstacked", "--skill", "edit-prose", "--yes"],
+    consumer,
+    consumerEnv,
+  );
+  await runSkills([
+    "add",
+    installedPackage,
+    "--skill",
+    "tdd",
+    "--skill",
+    "cstacked",
+    "--skill",
+    "edit-prose",
+    "--agent",
+    "codex",
+    "--agent",
+    "claude-code",
+    "--global",
+    "--yes",
+    "--copy",
+    "--bypass-audit",
+  ]);
+  for (const id of representativeGlobalSkills) {
+    assertCompleteTreeParity(
+      `global codex route parity (${id})`,
+      join(parityHome, ".agents", "skills", id),
+      join(consumerHome, ".agents", "skills", id),
+    );
+    assertCompleteTreeParity(
+      `global claude-code route parity (${id})`,
+      join(parityHome, ".claude", "skills", id),
+      join(consumerHome, ".claude", "skills", id),
+    );
+  }
+
+  return skillsParityVersion;
+}
+
+export async function verifyNpmArtifact(
   packageRoot: string,
   directory: string,
   options: VerifyNpmArtifactOptions = {},
-): VerifyNpmArtifactSummary {
+): Promise<VerifyNpmArtifactSummary> {
   const archiveMode: ArchiveVerificationMode = options.archiveMode ?? "workspace";
   const nodeExecutable = options.nodeExecutable ?? "node";
   const bunExecutable = options.bunExecutable ?? (typeof Bun !== "undefined" ? process.execPath : "bun");
@@ -244,7 +357,7 @@ export function verifyNpmArtifact(
     mkdirSync(consumerHome, { recursive: true });
     const consumerEnv = isolatedConsumerEnv(consumerHome);
 
-    const nodeVersion = run(nodeExecutable, ["--version"], consumer, consumerEnv).trim();
+    const nodeVersion = (await runAsync(nodeExecutable, ["--version"], consumer, consumerEnv)).trim();
     ensure(/^v\d+\.\d+\.\d+/.test(nodeVersion), `unexpected Node version output: ${nodeVersion}`);
 
     writeFileSync(join(consumer, "package.json"), '{"name":"cstacked-release-consumer","version":"0.0.0","private":true}\n');
@@ -287,122 +400,56 @@ export function verifyNpmArtifact(
 
     // Verify installed npm bin shim executes cleanly on the host OS.
     const binShimResult = process.platform === "win32"
-      ? runWithResult("cmd.exe", ["/d", "/s", "/c", join(installedNodeModules, ".bin", "cstacked.cmd"), "--version"], consumer, consumerEnv)
-      : runWithResult(join(installedNodeModules, ".bin", "cstacked"), ["--version"], consumer, consumerEnv);
+      ? await runWithResultAsync("cmd.exe", ["/d", "/s", "/c", join(installedNodeModules, ".bin", "cstacked.cmd"), "--version"], consumer, consumerEnv)
+      : await runWithResultAsync(join(installedNodeModules, ".bin", "cstacked"), ["--version"], consumer, consumerEnv);
     ensure(
       binShimResult.status === 0 && binShimResult.stderr === "" && binShimResult.stdout.trim() === `cstacked ${checked.manifest.version}`,
       `installed bin shim failed (${binShimResult.status}): ${binShimResult.stderr || binShimResult.stdout}`,
     );
 
     const installedBin = join(installedPackage, EXPECTED_BIN_PATH);
-    const verifiedRuntimes: ("node" | "bun")[] = [];
+    const verifiedRuntimes = ["node", "bun"] as const;
 
-    verifyPackedCliUnderRuntime({
-      runtimeLabel: "node",
-      runtimeExecutable: nodeExecutable,
-      installedBin,
-      installedPackage,
-      expectedVersion: checked.manifest.version,
-      expectedSkillIds: checked.skills,
-      sandbox,
-    });
-    verifiedRuntimes.push("node");
-
-    verifyPackedCliUnderRuntime({
-      runtimeLabel: "bun",
-      runtimeExecutable: bunExecutable,
-      installedBin,
-      installedPackage,
-      expectedVersion: checked.manifest.version,
-      expectedSkillIds: checked.skills,
-      sandbox,
-    });
-    verifiedRuntimes.push("bun");
-
-    // Install the full collection into the consumer via packed cstacked CLI so we can verify both parity and post-removal self-containment.
-    run(nodeExecutable, [installedBin, "install", "--agent", "codex", "--yes"], consumer, consumerEnv);
-
-    const skillsCliPath = resolvePinnedSkillsCli(packageRoot, options.skillsRepoRoot);
-    const parityProject = join(sandbox, "skills-parity-project");
-    const parityHome = join(sandbox, "skills-parity-home");
-    mkdirSync(parityProject, { recursive: true });
-    mkdirSync(parityHome, { recursive: true });
-    const parityEnv = isolatedConsumerEnv(parityHome);
-    const runSkills = (args: string[]) => run(nodeExecutable, [skillsCliPath, ...args], parityProject, parityEnv);
-
-    const skillsParityVersion = runSkills(["--version"]).trim();
-    ensure(skillsParityVersion === PINNED_SKILLS_VERSION, `skills CLI version mismatch: ${skillsParityVersion}`);
-    ensure(skillList(runSkills(["list", "--agent", "codex", "--json"])).length === 0, "skills parity project must start empty");
-
-    const discovery = runSkills(["add", installedPackage, "--list", "--bypass-audit"]).replace(/\x1b\[[0-9;]*m/g, "");
-    ensure(new RegExp(`Found ${expectedSkillCount} skills`).test(discovery), `skills CLI did not discover all ${expectedSkillCount} skills`);
-    for (const id of checked.skills) {
-      ensure(new RegExp(`(?:^|\\s)${id}(?:\\s|$)`).test(discovery), `skill discovery missing ${id}`);
-    }
-
-    runSkills(["add", installedPackage, "--skill", "*", "--agent", "codex", "--yes", "--copy", "--bypass-audit"]);
-    const installedBySkills = skillList(runSkills(["list", "--agent", "codex", "--json"]));
-    ensure(
-      JSON.stringify(installedBySkills.map((skill) => skill.name).sort()) === JSON.stringify(checked.skills),
-      "skills CLI installed a different collection",
-    );
-    for (const skill of installedBySkills) {
-      const hostAgentsValid = skill.agents == null || (Array.isArray(skill.agents)
-        && (skill.agents.length === 0 || skill.agents.includes("Codex")));
-      ensure(
-        typeof skill.name === "string" && typeof skill.path === "string" && skill.scope === "project" && hostAgentsValid
-          && relative(join(parityProject, ".agents", "skills"), skill.path).replaceAll("\\", "/") === skill.name,
-        "skill installation scope mismatch",
-      );
-    }
-
-    // Complete-tree route parity against the pinned offline skills CLI (all 34 project skills).
-    for (const skill of CANONICAL_CSTACKED_SKILLS) {
-      assertCompleteTreeParity(
-        `project route parity (${skill.id})`,
-        join(parityProject, ".agents", "skills", skill.id),
-        join(consumer, ".agents", "skills", skill.id),
-      );
-    }
-
-    // Global parity across both built-in target roots and all three categories.
-    const representativeGlobalSkills = ["tdd", "cstacked", "edit-prose"] as const;
-    run(
-      nodeExecutable,
-      [installedBin, "install", "--global", "--agent", "codex", "--agent", "claude-code", "--skill", "tdd", "--skill", "cstacked", "--skill", "edit-prose", "--yes"],
-      consumer,
-      consumerEnv,
-    );
-    runSkills([
-      "add",
-      installedPackage,
-      "--skill",
-      "tdd",
-      "--skill",
-      "cstacked",
-      "--skill",
-      "edit-prose",
-      "--agent",
-      "codex",
-      "--agent",
-      "claude-code",
-      "--global",
-      "--yes",
-      "--copy",
-      "--bypass-audit",
+    const phases = await Promise.allSettled([
+      verifyPackedCliUnderRuntime({
+        runtimeLabel: "node",
+        runtimeExecutable: nodeExecutable,
+        installedBin,
+        installedPackage,
+        expectedVersion: checked.manifest.version,
+        expectedSkillIds: checked.skills,
+        sandbox,
+      }),
+      verifyPackedCliUnderRuntime({
+        runtimeLabel: "bun",
+        runtimeExecutable: bunExecutable,
+        installedBin,
+        installedPackage,
+        expectedVersion: checked.manifest.version,
+        expectedSkillIds: checked.skills,
+        sandbox,
+      }),
+      verifySkillsParity({
+        packageRoot,
+        skillsRepoRoot: options.skillsRepoRoot,
+        nodeExecutable,
+        installedBin,
+        installedPackage,
+        expectedSkillCount,
+        expectedSkillIds: checked.skills,
+        consumer,
+        consumerHome,
+        consumerEnv,
+        sandbox,
+      }),
     ]);
-    for (const id of representativeGlobalSkills) {
-      assertCompleteTreeParity(
-        `global codex route parity (${id})`,
-        join(parityHome, ".agents", "skills", id),
-        join(consumerHome, ".agents", "skills", id),
-      );
-      assertCompleteTreeParity(
-        `global claude-code route parity (${id})`,
-        join(parityHome, ".claude", "skills", id),
-        join(consumerHome, ".claude", "skills", id),
-      );
+    // Every phase reads installedPackage. Wait for all readers before cleanup on failure too.
+    for (const phase of phases) {
+      if (phase.status === "rejected") throw phase.reason;
     }
+    const parity = phases[2];
+    ensure(parity.status === "fulfilled", "skills parity verification did not complete");
+    const skillsParityVersion = parity.value;
 
     // Remove installed node_modules and prove installed skills & local references stay completely self-contained.
     rmSync(installedNodeModules, { recursive: true, force: true });

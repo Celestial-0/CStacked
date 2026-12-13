@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% import "macros/terminal.html" as terminal %}
+
+{% block title %}{{ section.title }}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
+{% block description %}{{ section.description }}{% endblock description %}
+{% block og_title %}{{ section.title }}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
+{% block og_description %}{{ section.description }}{% endblock og_description %}
+{% block active_nav %}cli{% endblock active_nav %}
+
+{% block content %}
+{%- set c = section.extra -%}
+{%- set g = c.groups -%}
+<section id="cli" data-page="cli" class="page-shell container" aria-labelledby="cli-heading">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title" id="cli-heading" tabindex="-1">{{ c.heading }}</h1>
+      <p class="page-lead">{{ c.lead_html | safe }}</p>
+    </div>
+    <a class="btn btn-secondary" href="{{ get_url(path=c.ref_path) }}">
+      <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>
+      <span>{{ c.ref_cta }}</span>
+    </a>
+  </div>
+
+  <div class="cli-plate">
+    <div class="cli-form">
+      <div class="cli-group">
+        <div class="cli-group-head">
+          <span class="cli-label">{{ g.route.label }}</span>
+          <span class="cli-hint">{{ g.route.hint }}</span>
+        </div>
+        <div class="seg-control" id="cli-route-group" role="group" aria-label="{{ g.route.aria }}">
+          {%- for opt in g.route.options %}
+          <button class="seg-btn" type="button" data-cli-route="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-{{ opt.icon }}"/></svg><span>{{ opt.html | safe }}</span></button>
+          {%- endfor %}
+        </div>
+      </div>
+
+      <div class="cli-group">
+        <div class="cli-group-head">
+          <span class="cli-label">{{ g.runner.label }}</span>
+          <span class="cli-hint">{{ g.runner.hint }}</span>
+        </div>
+        <div class="seg-control" id="cli-runner-group" role="group" aria-label="{{ g.runner.aria }}">
+          {%- for opt in g.runner.options %}
+          <button class="seg-btn" type="button" data-cli-runner="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}">{{ opt.html | safe }}</button>
+          {%- endfor %}
+        </div>
+      </div>
+
+      <div id="cli-native-options" style="display:flex;flex-direction:column;gap:24px;">
+        <div class="cli-group">
+          <div class="cli-group-head">
+            <span class="cli-label">{{ g.action.label }}</span>
+            <span class="cli-hint">{{ g.action.hint }}</span>
+          </div>
+          <div class="seg-control" id="cli-action-group" role="group" aria-label="{{ g.action.aria }}">
+            {%- for opt in g.action.options %}
+            <button class="seg-btn" type="button" data-cli-action="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-{{ opt.icon }}"/></svg><code>{{ opt.label }}</code></button>
+            {%- endfor %}
+          </div>
+        </div>
+
+        <div id="cli-scope-and-targets" style="display:flex;flex-direction:column;gap:24px;">
+          <div class="cli-group">
+            <div class="cli-group-head">
+              <span class="cli-label">{{ g.scope.label }}</span>
+              <span class="cli-hint">{{ g.scope.hint }}</span>
+            </div>
+            <div class="seg-control" id="cli-scope-group" role="group" aria-label="{{ g.scope.aria }}">
+              {%- for opt in g.scope.options %}
+              <button class="seg-btn" type="button" data-cli-scope="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-{{ opt.icon }}"/></svg><span>{{ opt.html | safe }}</span></button>
+              {%- endfor %}
+            </div>
+            <input class="cli-dir-input" id="cli-dir-path" type="text" value="{{ c.default_dir }}" aria-label="{{ c.dir_aria }}" spellcheck="false" hidden>
+          </div>
+
+          <div class="cli-group" id="cli-targets-group-wrap">
+            <div class="cli-group-head">
+              <span class="cli-label">{{ g.agent.label_html | safe }}</span>
+              <span class="cli-hint">{{ g.agent.hint }}</span>
+            </div>
+            <div class="seg-control is-multi" id="cli-agent-group" role="group" aria-label="{{ g.agent.aria }}">
+              {%- for host in g.agent.options %}
+              <button class="seg-btn" type="button" data-cli-agent="{{ host }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><code>{{ host }}</code></button>
+              {%- endfor %}
+            </div>
+          </div>
+
+          <div class="cli-group">
+            <div class="cli-group-head">
+              <span class="cli-label">{{ g.subset.label }}</span>
+              <span class="cli-hint">{{ g.subset.hint }}</span>
+            </div>
+            <div class="seg-control" id="cli-subset-group" role="group" aria-label="{{ g.subset.aria }}">
+              {%- for opt in g.subset.options %}
+              <button class="seg-btn" type="button" data-cli-subset="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}">{{ opt.html | safe }}</button>
+              {%- endfor %}
+            </div>
+
+            <div class="seg-control is-multi" id="cli-category-picker" role="group" aria-label="{{ g.subset.label }}" hidden style="margin-top:4px;">
+              {%- for cat in g.subset.categories %}
+              <button class="seg-btn" type="button" data-cli-cat="{{ cat.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}">{{ cat.html | safe }}</button>
+              {%- endfor %}
+            </div>
+
+            <div class="skill-picker-box" id="cli-skill-picker" hidden>
+              <div class="skill-picker-top">
+                <input class="skill-picker-search" id="cli-skill-filter" type="search" placeholder="{{ c.skill_filter_placeholder }}" aria-label="{{ c.skill_filter_placeholder }}" autocomplete="off" spellcheck="false">
+                <button class="wb-step-nav" type="button" id="cli-skill-clear">{{ c.skill_clear_label }}</button>
+              </div>
+              <div class="skill-picker-grid" id="cli-skill-chips"></div>
+            </div>
+          </div>
+
+          <div class="cli-group" id="cli-flags-wrap">
+            <div class="cli-group-head">
+              <span class="cli-label">{{ g.flags.label }}</span>
+              <span class="cli-hint">{{ g.flags.hint }}</span>
+            </div>
+            <div class="flag-checks">
+              <label class="flag-toggle">
+                <input class="pixel-checkbox" type="checkbox" id="cli-flag-yes">
+                <div>
+                  <strong>{{ g.flags.yes_flag }}</strong>
+                  <span>{{ g.flags.yes_desc }}</span>
+                </div>
+              </label>
+              <label class="flag-toggle">
+                <input class="pixel-checkbox is-brass" type="checkbox" id="cli-flag-force">
+                <div>
+                  <strong>{{ g.flags.force_flag }}</strong>
+                  <span>{{ g.flags.force_desc }}</span>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="authority-callout" id="cli-github-note" hidden>
+        <svg class="icon" aria-hidden="true" style="margin-top:2px;"><use href="#i-shield"/></svg>
+        <div>
+          <strong>{{ c.callouts.github.title }}</strong>
+          <span>{{ c.callouts.github.body_html | safe }}</span>
+        </div>
+      </div>
+    </div>
+
+    <aside class="cli-output-col" aria-live="polite">
+      <h2>{{ c.output_heading }}</h2>
+
+      {{ terminal::well(label=c.output_bar_default, cmd="", sigil=c.cmd_sigil, copy_label=c.copy_cmd_label, label_id="cli-output-label", copy_id="cli-copy-main", body_id="cli-generated-cmd") }}
+
+      <div class="authority-callout" id="cli-force-warning" hidden>
+        <svg class="icon" aria-hidden="true" style="margin-top:2px;"><use href="#i-lock"/></svg>
+        <div>
+          <strong>{{ c.callouts.force.title }}</strong>
+          <span>{{ c.callouts.force.body_html | safe }}</span>
+        </div>
+      </div>
+
+      <ul class="cli-explain-list" id="cli-explain-list"></ul>
+
+      <div class="cli-quick-recipes">
+        <span class="cli-label">{{ c.recipes_label }}</span>
+        <div class="recipe-row">
+          <code id="cli-recipe-status">{{ c.recipe_status_default }}</code>
+          <button class="copy-mini" type="button" id="cli-copy-status" data-copy="{{ c.recipe_status_default }}">
+            <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
+            <span>{{ s.copy_label }}</span>
+          </button>
+        </div>
+        <div class="recipe-row">
+          <code id="cli-recipe-list">{{ c.recipe_list_default }}</code>
+          <button class="copy-mini" type="button" id="cli-copy-list" data-copy="{{ c.recipe_list_default }}">
+            <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
+            <span>{{ s.copy_label }}</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock content %}
+
+{% block page_data %}
+<script id="cli-data" type="application/json">
+{
+  "defaultDir": {{ section.extra.default_dir | json_encode() | safe }},
+  "explain": {{ section.extra.explain | json_encode() | safe }}
+}
+</script>
+{% endblock page_data %}

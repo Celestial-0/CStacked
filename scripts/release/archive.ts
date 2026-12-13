@@ -4,9 +4,8 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { assertCStackedCollection, listOrdinaryFiles, skillEntriesFromFiles, verifyCStackedEntries } from "../../cli/core/inventory/index.ts";
 import { assertValidCliBundle, buildCliBundle } from "../build-cli.ts";
-import { isMapping } from "../skill-package.ts";
 import { EXPECTED_BIN_NAME, EXPECTED_BIN_PATH, EXPECTED_NODE_ENGINE, EXPECTED_SPLIT_LICENSE, NPM_PACKAGE_NAME, NPM_REGISTRY, PUBLISHER_REPOSITORY } from "./contract.ts";
-import { ensure, run } from "./process.ts";
+import { ensure, isMapping, run } from "./process.ts";
 
 export type ArchiveVerificationMode = "workspace" | "handoff";
 
@@ -31,7 +30,7 @@ export interface NpmInventoryOptions {
 
 const stableVersion = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
-const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+export const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const integrity = (bytes: Buffer) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
 const artifactManifestFilename = "artifact-manifest.json";
 

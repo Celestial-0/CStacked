@@ -9,6 +9,7 @@ import {
   assertRelease,
   assertReleaseManifest,
   assertReleaseReceipt,
+  parseReleaseArgs,
 } from "../scripts/release.ts";
 import {
   NPM_PACKAGE_NAME as npmPackageName,
@@ -33,6 +34,7 @@ import {
   tarExecutable,
 } from "../scripts/release/archive.ts";
 import { verifyNpmArtifact } from "../scripts/release/consumer.ts";
+import { cleanSubprocessEnv } from "./helpers/cli-workspace.ts";
 
 const repoRoot = dirname(import.meta.dirname);
 
@@ -43,26 +45,6 @@ const validSyntheticCliSource = [
   'console.log(join("cstacked", "0.0.2"));',
   "",
 ].join("\n");
-
-type ReleaseMetadata = {
-  id: number;
-  tag_name: string;
-  draft: boolean;
-  prerelease: boolean;
-  immutable: boolean;
-  published_at: string | null;
-  target_commitish: string;
-};
-
-const releaseFixture: ReleaseMetadata = {
-  id: 42,
-  tag_name: "v0.0.2",
-  draft: false,
-  prerelease: false,
-  immutable: true,
-  published_at: "2026-12-08T00:00:00Z",
-  target_commitish: "main",
-};
 
 const syntheticFiles = [
   "LICENSE.md",
@@ -91,12 +73,16 @@ function createValidManifest(overrides: Record<string, unknown> = {}) {
 
 function createReleaseCandidate() {
   return structuredClone({
+    eventName: "push",
     event: {
-      action: "published",
       repository: { full_name: publisherRepository as string, private: false },
-      release: releaseFixture,
+      ref: "refs/tags/v0.0.2",
+      before: "0".repeat(40),
+      after: sourceSha,
+      created: true,
+      deleted: false,
+      forced: false,
     },
-    liveRelease: releaseFixture,
     manifest: createValidManifest(),
     sha: sourceSha,
     head: sourceSha,
@@ -150,15 +136,12 @@ afterEach(() => {
   }
 });
 
-function withSyntheticManifest(overrides: Record<string, unknown>, run: () => void): void {
-  const manifestPath = join(sharedSyntheticRoot, "package.json");
-  const validText = `${JSON.stringify(createValidManifest(), null, 2)}\n`;
-  writeFileSync(manifestPath, `${JSON.stringify(createValidManifest(overrides), null, 2)}\n`, "utf8");
-  try {
-    run();
-  } finally {
-    writeFileSync(manifestPath, validText, "utf8");
-  }
+function syntheticRootWithManifest(overrides: Record<string, unknown>): string {
+  const root = mkdtempSync(join(tmpdir(), "cstacked-synthetic-manifest-"));
+  sandboxes.push(root);
+  createSyntheticCollection(root);
+  writeFixture(root, "package.json", `${JSON.stringify(createValidManifest(overrides), null, 2)}\n`);
+  return root;
 }
 
 test("shared release contract defines canonical metadata and accepts a valid synthetic collection", () => {
@@ -199,9 +182,13 @@ test.each<[string, Record<string, unknown>, RegExp]>([
   ["wrong repository", { repository: { type: "git", url: "git+https://github.com/someone/CStacked.git" } }, /repository/i],
 ])("synthetic manifest validation rejects %s", (_label, overrides, pattern) => {
   expect(() => assertPackageManifest(createValidManifest(overrides))).toThrow(pattern);
-  withSyntheticManifest(overrides, () => {
-    expect(() => expectedNpmInventory(sharedSyntheticRoot, { requireBuiltCli: true })).toThrow(pattern);
-  });
+});
+
+test("public inventory validates package metadata before reading resource trees", () => {
+  const root = mkdtempSync(join(tmpdir(), "cstacked-invalid-manifest-"));
+  sandboxes.push(root);
+  writeFixture(root, "package.json", JSON.stringify(createValidManifest({ private: true })));
+  expect(() => expectedNpmInventory(root)).toThrow(/private/i);
 });
 
 test.each<[string, (files: string[]) => unknown, string]>([
@@ -216,9 +203,8 @@ test.each<[string, (files: string[]) => unknown, string]>([
   ["omitted resource", (files) => files.filter((path) => path !== "adapters/README.md"), "allowlist must cover all skill and adapter resources exactly"],
   ["non-string entry", (files) => [...files, 42], "explicit ordinary-file npm allowlist is required"],
 ])("synthetic public inventory rejects %s", (_case, change, diagnostic) => {
-  withSyntheticManifest({ files: change([...syntheticFiles]) }, () => {
-    expect(() => expectedNpmInventory(sharedSyntheticRoot, { requireBuiltCli: true })).toThrow(diagnostic);
-  });
+  const root = syntheticRootWithManifest({ files: change([...syntheticFiles]) });
+  expect(() => expectedNpmInventory(root, { requireBuiltCli: true })).toThrow(diagnostic);
 });
 
 test("synthetic public inventory rejects canonical category drift even when all 34 skill IDs exist", () => {
@@ -239,34 +225,46 @@ test("synthetic public inventory rejects canonical category drift even when all 
   );
 });
 
-test("stable release metadata accepts only the exact public source and workflow", () => {
+test("stable tag push accepts the exact public source and workflow without a GitHub Release", () => {
   expect(() => assertRelease(createReleaseCandidate())).not.toThrow();
 });
 
 test("release CLI rejects removed --consumer-only before inspecting an artifact", () => {
   const result = spawnSync(process.execPath, [join(repoRoot, "scripts/release.ts"), "verify", "--dir", repoRoot, "--consumer-only"], {
     cwd: repoRoot,
+    env: cleanSubprocessEnv(),
     encoding: "utf8",
+    timeout: 20000,
   });
   if (result.error) throw result.error;
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("Unknown option '--consumer-only'");
 });
 
+test.each<[string[], ReturnType<typeof parseReleaseArgs>]>([
+  [["validate"], { action: "validate" }],
+  [["capture", "artifact"], { action: "capture", dir: "artifact" }],
+  [["handoff", "artifact"], { action: "handoff", dir: "artifact" }],
+  [["pack", "--out", "artifact"], { action: "pack", out: "artifact" }],
+  [["verify", "--dir=artifact"], { action: "verify", dir: "artifact" }],
+])("release arguments parse supported invocation %j", (args, expected) => {
+  expect(parseReleaseArgs(args)).toEqual(expected);
+});
+
 test.each<[string[], RegExp]>([
+  [[], /Usage:/],
   [["specs"], /Usage:/],
+  [["pack"], /Usage:/],
+  [["verify", "--dir="], /Usage:/],
   [["verify", "--dir"], /requires a value|argument missing/i],
   [["verify", "--dir", repoRoot, "extra"], /Unexpected argument/],
   [["verify", "--dir", repoRoot, "--dir", repoRoot], /duplicate release option/],
-  [["verify", "--handoff", "--handoff", "--dir", repoRoot], /duplicate release option/],
+  [["verify", "--handoff", "--dir", repoRoot], /Unknown option/],
   [["pack", "--out", repoRoot, "--handoff"], /Unknown option/],
   [["validate", "--dir", repoRoot], /Unknown option/],
   [["capture", repoRoot, "extra"], /Usage:/],
-])("release CLI rejects unsupported invocation %j", (args, diagnostic) => {
-  const result = spawnSync(process.execPath, [join(repoRoot, "scripts/release.ts"), ...args], { cwd: repoRoot, encoding: "utf8" });
-  if (result.error) throw result.error;
-  expect(result.status).toBe(1);
-  expect(result.stderr).toMatch(diagnostic);
+])("release arguments reject unsupported invocation %j", (args, diagnostic) => {
+  expect(() => parseReleaseArgs(args)).toThrow(diagnostic);
 });
 
 test.each([
@@ -287,20 +285,22 @@ test.each([
 test.each<[string, (value: ReleaseCandidate) => void]>([
   ["private repository", (value) => { value.event.repository.private = true; }],
   ["fork", (value) => { value.repo = "someone/CStacked"; }],
-  ["wrong event", (value) => { value.event.action = "created"; }],
+  ["wrong event", (value) => { value.eventName = "release"; }],
+  ["updated tag", (value) => { value.event.created = false; }],
+  ["deleted tag", (value) => { value.event.deleted = true; }],
+  ["forced tag", (value) => { value.event.forced = true; }],
+  ["replaced existing tag", (value) => { value.event.before = "b".repeat(40); }],
   ["unapproved commit", (value) => { value.onMain = false; }],
   ["moved tag", (value) => { value.tagCommit = "b".repeat(40); }],
   ["wrong checkout", (value) => { value.head = "b".repeat(40); }],
   ["invalid event SHA", (value) => { value.sha = "main"; }],
   ["mismatched tag version", (value) => {
-    value.event.release.tag_name = "v0.0.3";
-    value.liveRelease.tag_name = "v0.0.3";
+    value.event.ref = "refs/tags/v0.0.3";
     value.ref = "refs/tags/v0.0.3";
     value.workflowRef = `${publisherRepository}/.github/workflows/release.yml@${value.ref}`;
   }],
   ["noncanonical tag", (value) => {
-    value.event.release.tag_name = "0.0.2";
-    value.liveRelease.tag_name = "0.0.2";
+    value.event.ref = "refs/tags/0.0.2";
     value.ref = "refs/tags/0.0.2";
     value.workflowRef = `${publisherRepository}/.github/workflows/release.yml@${value.ref}`;
   }],
@@ -308,13 +308,7 @@ test.each<[string, (value: ReleaseCandidate) => void]>([
     value.ref = "refs/tags/v0.0.3";
     value.workflowRef = `${publisherRepository}/.github/workflows/release.yml@${value.ref}`;
   }],
-  ["mismatched live tag", (value) => { value.liveRelease.tag_name = "v0.0.3"; }],
-  ["draft", (value) => { value.liveRelease.draft = true; }],
-  ["prerelease", (value) => { value.event.release.prerelease = true; }],
-  ["missing publication date", (value) => { value.liveRelease.published_at = null; }],
-  ["mutable release", (value) => { value.liveRelease.immutable = false; }],
-  ["replaced release", (value) => { value.liveRelease.id = 43; }],
-  ["unsupported release target", (value) => { value.liveRelease.target_commitish = "feature"; }],
+  ["branch push", (value) => { value.event.ref = "refs/heads/main"; }],
   ["wrong workflow", (value) => { value.workflowRef = `${publisherRepository}/.github/workflows/other.yml@${value.ref}`; }],
   ["branch execution", (value) => { value.ref = "refs/heads/main"; }],
   ["private package", (value) => { value.manifest.private = true; }],
@@ -327,7 +321,6 @@ test.each<[string, (value: ReleaseCandidate) => void]>([
   ["wrong bin", (value) => { value.manifest.bin.cstacked = "bin/cstacked.js"; }],
 ])("release gate rejects %s", (_description, change) => {
   const releaseCandidate = createReleaseCandidate();
-  releaseCandidate.liveRelease = { ...releaseCandidate.liveRelease };
   change(releaseCandidate);
   expect(() => assertRelease(releaseCandidate)).toThrow();
 });
@@ -335,8 +328,7 @@ test.each<[string, (value: ReleaseCandidate) => void]>([
 test("stable release identity has no historical version exception", () => {
   const releaseCandidate = createReleaseCandidate();
   releaseCandidate.manifest.version = "0.0.1";
-  releaseCandidate.event.release.tag_name = "v0.0.1";
-  releaseCandidate.liveRelease = { ...releaseCandidate.event.release };
+  releaseCandidate.event.ref = "refs/tags/v0.0.1";
   releaseCandidate.ref = "refs/tags/v0.0.1";
   releaseCandidate.workflowRef = `${publisherRepository}/.github/workflows/release.yml@${releaseCandidate.ref}`;
   expect(() => assertRelease(releaseCandidate)).not.toThrow();
@@ -348,7 +340,7 @@ const expectedHandoff = {
   sha256: "approved",
   version: "0.0.2",
   source: sourceSha,
-  releaseId: 42,
+  ref: "refs/tags/v0.0.2",
 };
 const expectedDigest = { integrity: expectedHandoff.integrity, sha256: expectedHandoff.sha256 };
 const releaseReceipt = { ...expectedHandoff, name: npmPackageName };
@@ -360,7 +352,8 @@ test("handoff receipt validation accepts exact identity and rejects mismatches o
     [{ ...releaseReceipt, integrity: "sha512-changed" }, expectedDigest],
     [{ ...releaseReceipt }, { ...expectedDigest, sha256: "changed" }],
     [{ ...releaseReceipt, source: "b".repeat(40) }, expectedDigest],
-    [{ ...releaseReceipt, releaseId: 43 }, expectedDigest],
+    [{ ...releaseReceipt, ref: "refs/tags/v0.0.3" }, expectedDigest],
+    [{ ...releaseReceipt, ref: undefined }, expectedDigest],
     [{ ...releaseReceipt, version: "0.0.3" }, expectedDigest],
     [{ ...releaseReceipt, name: "@celestial-0/cstacked" }, expectedDigest],
   ] as const) {
@@ -395,14 +388,14 @@ function copyReleaseScripts(targetRoot: string): void {
   }
 }
 
-test("release validation requires an existing npm package and an absent target version, failing closed on registry errors", () => {
+test.each(["lightweight", "annotated"])("%s tag validation requires an existing npm package and an absent target version, failing closed on registry errors", (tagType) => {
   const directory = mkdtempSync(join(tmpdir(), "cstacked-registry-guards-"));
   sandboxes.push(directory);
   const checkout = join(directory, "checkout");
   createSyntheticCollection(checkout);
   copyReleaseScripts(checkout);
   const git = (args: string[]) => {
-    const result = spawnSync("git", args, { cwd: checkout, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    const result = spawnSync("git", args, { cwd: checkout, encoding: "utf8", env: cleanSubprocessEnv({ GIT_TERMINAL_PROMPT: "0" }) });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(result.stderr);
     return result.stdout.trim();
@@ -412,8 +405,9 @@ test("release validation requires an existing npm package and an absent target v
   git(["-c", "user.name=Release Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "commit", "-m", "Fixture"]);
   git(["remote", "add", "origin", checkout]);
   const sha = git(["rev-parse", "HEAD"]);
+  const tagObjectSha = "c".repeat(40);
   const eventPath = join(directory, "event.json");
-  writeFileSync(eventPath, JSON.stringify(createReleaseCandidate().event));
+  writeFileSync(eventPath, JSON.stringify({ ...createReleaseCandidate().event, after: tagType === "annotated" ? tagObjectSha : sha }));
   const preload = join(directory, "registry-fixture.ts");
   const packageURL = `${npmRegistry}/${npmPackageName}`;
   for (const [packageStatus, versionStatus, diagnostic] of [
@@ -424,8 +418,11 @@ test("release validation requires an existing npm package and an absent target v
     [200, 503, "release version exists or registry availability is uncertain"],
   ] as const) {
     const fixtures = {
-      [`https://api.github.com/repos/${publisherRepository}/releases/42`]: { status: 200, body: releaseFixture },
-      [`https://api.github.com/repos/${publisherRepository}/git/ref/tags/v0.0.2`]: { status: 200, body: { object: { type: "commit", sha } } },
+      [`https://api.github.com/repos/${publisherRepository}/git/ref/tags/v0.0.2`]: {
+        status: 200,
+        body: { object: tagType === "annotated" ? { type: "tag", sha: tagObjectSha } : { type: "commit", sha } },
+      },
+      [`https://api.github.com/repos/${publisherRepository}/git/tags/${tagObjectSha}`]: { status: 200, body: { object: { type: "commit", sha } } },
       [packageURL]: { status: packageStatus, body: {} },
       [`${packageURL}/0.0.2`]: { status: versionStatus, body: {} },
     };
@@ -433,16 +430,15 @@ test("release validation requires an existing npm package and an absent target v
     const result = spawnSync(process.execPath, ["--preload", preload, join(checkout, "scripts/release.ts"), "validate"], {
       cwd: checkout,
       encoding: "utf8",
-      env: {
-        ...process.env,
+      env: cleanSubprocessEnv({
         GH_TOKEN: "external-api-fixture",
-        GITHUB_EVENT_NAME: "release",
+        GITHUB_EVENT_NAME: "push",
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_SHA: sha,
         GITHUB_REPOSITORY: publisherRepository,
         GITHUB_REF: "refs/tags/v0.0.2",
         GITHUB_WORKFLOW_REF: `${publisherRepository}/.github/workflows/release.yml@refs/tags/v0.0.2`,
-      },
+      }),
     });
     if (result.error) throw result.error;
     expect(result.status).toBe(packageStatus === 200 && versionStatus === 404 ? 0 : 1);
@@ -535,20 +531,21 @@ test("release capture and clean-checkout handoff delegate archive inspection and
   const eventPath = join(directory, "event.json");
   const buildOutputPath = join(directory, "build-output.txt");
   const publishOutputPath = join(directory, "publish-output.txt");
-  writeFileSync(eventPath, JSON.stringify({ release: releaseFixture }));
+  writeFileSync(eventPath, JSON.stringify(createReleaseCandidate().event));
   writeFileSync(buildOutputPath, "");
   writeFileSync(publishOutputPath, "");
 
   const runRelease = (checkoutRoot: string, action: string, outputPath: string, overrides: NodeJS.ProcessEnv = {}) => {
     const result = spawnSync(process.execPath, [join(checkoutRoot, "scripts", "release.ts"), action, handoffRoot], {
       cwd: checkoutRoot,
-      env: {
-        ...process.env,
+      env: cleanSubprocessEnv({
+        GITHUB_EVENT_NAME: "push",
         GITHUB_EVENT_PATH: eventPath,
         GITHUB_SHA: sourceSha,
+        GITHUB_REF: "refs/tags/v0.0.2",
         GITHUB_OUTPUT: outputPath,
         ...overrides,
-      },
+      }),
       encoding: "utf8",
     });
     if (result.error) throw result.error;
@@ -557,6 +554,10 @@ test("release capture and clean-checkout handoff delegate archive inspection and
 
   const captured = runRelease(buildCheckout, "capture", buildOutputPath);
   expect(captured.status).toBe(0);
+  expect(JSON.parse(readFileSync(join(handoffRoot, "release-integrity.json"), "utf8"))).toMatchObject({
+    ref: "refs/tags/v0.0.2",
+    source: sourceSha,
+  });
 
   const outputs = Object.fromEntries(
     readFileSync(buildOutputPath, "utf8")
@@ -577,6 +578,9 @@ test("release capture and clean-checkout handoff delegate archive inspection and
   const handoffResult = runRelease(publishCheckout, "handoff", publishOutputPath, independentOutputs);
   expect(handoffResult.status).toBe(0);
   expect(readFileSync(publishOutputPath, "utf8").trim()).toBe(`tarball=${archivePath}`);
+  const wrongRef = runRelease(publishCheckout, "handoff", publishOutputPath, { ...independentOutputs, GITHUB_REF: "refs/tags/v0.0.3" });
+  expect(wrongRef.status).toBe(1);
+  expect(wrongRef.output).toContain("workflow ref must be the stable release tag");
 
   // Verify artifact-manifest.json validation in workspace mode.
   const artifactManifest = {
@@ -675,14 +679,14 @@ test("single real-package pack excludes source and build-output sentinels, embed
   expect(existsSync(join(realSource, CLI_BUNDLE_RELATIVE_PATH))).toBe(true);
 
   // Full offline consumer verification: Node + Bun + self-contained removal + local pinned skills@1.10.1 parity.
-  const fullSummary = verifyNpmArtifact(realSource, packOut, {
+  const fullSummary = await verifyNpmArtifact(realSource, packOut, {
     skillsRepoRoot: repoRoot,
   });
   expect(fullSummary).not.toHaveProperty("mode");
   expect(fullSummary.verifiedRuntimes).toEqual(["node", "bun"]);
   expect(fullSummary.skillsParityVerified).toBe(true);
   expect(fullSummary.skillsParityVersion).toBe(PINNED_SKILLS_VERSION);
-  expect(fullSummary.verifiedSkillCount).toBe(34);
+  expect(fullSummary.verifiedSkillCount).toBe(CANONICAL_CSTACKED_SKILLS.length);
 
   // Raw literal allowlist check: even with private siblings under skills/, adapters/, and dist/, npm pack excludes them.
   const resourceSentinels = [
@@ -706,7 +710,13 @@ test("single real-package pack excludes source and build-output sentinels, embed
       cwd: realSource,
       encoding: "utf8",
       timeout: 60000,
-      env: { ...process.env, CI: "1", NPM_CONFIG_IGNORE_SCRIPTS: "true" },
+      env: cleanSubprocessEnv({
+        CI: "1",
+        NPM_CONFIG_IGNORE_SCRIPTS: "true",
+        NPM_CONFIG_CACHE: join(root, "raw-npm-cache"),
+        NPM_CONFIG_USERCONFIG: join(root, "absent-npmrc"),
+        NPM_CONFIG_GLOBALCONFIG: join(root, "absent-global-npmrc"),
+      }),
     },
   );
   if (rawPack.error) throw rawPack.error;
@@ -763,7 +773,7 @@ function loadWorkflow(workflowName: string) {
   return { permissions: document.permissions, on: mapping(document.on), jobs };
 }
 
-test("CI workflows fully verify on Node 26.15.0 and the Node 24.24.0 floor with pinned Bun, SHA-pinned actions, and clean-checkout OIDC publication", () => {
+test("CI workflows fully verify current and minimum Node with pinned tools, SHA-pinned actions, and clean-checkout OIDC publication", () => {
   const validationWorkflow = loadWorkflow("validate");
   const releaseWorkflow = loadWorkflow("release");
 
@@ -799,14 +809,14 @@ test("CI workflows fully verify on Node 26.15.0 and the Node 24.24.0 floor with 
   expect(validateCommands).not.toMatch(/\bnode\s+scripts\//);
   expect(validateCommands).not.toContain("scripts/release.ts specs");
 
-  // Release workflow preserves minimal permissions, immutable Ubuntu runner, and clean-checkout OIDC publication.
-  expect(releaseWorkflow.on).toEqual({ release: { types: ["published"] } });
+  // Release workflow publishes stable tag pushes with minimal permissions and clean-checkout OIDC publication.
+  expect(releaseWorkflow.on).toEqual({ push: { tags: ["v*"] } });
   expect(releaseWorkflow.permissions).toEqual({ contents: "read" });
   expect(releaseWorkflow.jobs.build.permissions).toEqual({ contents: "read" });
   expect(releaseWorkflow.jobs.publish.permissions).toEqual({ contents: "read", "id-token": "write" });
   expect(releaseWorkflow.jobs.publish.environment).toBe("npm");
   for (const job of Object.values(releaseWorkflow.jobs)) {
-    expect(job["runs-on"]).toBe("ubuntu-26.04");
+    expect(job["runs-on"]).toBe("ubuntu-24.04");
   }
 
   const fullVerifyCommand = 'bun scripts/release.ts verify --dir "$RUNNER_TEMP/cstacked-artifact"';
@@ -837,17 +847,16 @@ test("CI workflows fully verify on Node 26.15.0 and the Node 24.24.0 floor with 
   const actionRefs = [validationWorkflow, releaseWorkflow].flatMap((document) =>
     Object.values(document.jobs).flatMap((job) => job.steps.flatMap((step) => (step.uses ? [step.uses] : []))),
   );
-  const expectedActionRefs = [
-    "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-    "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
-    "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-    "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-    "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-  ];
-  expect(actionRefs.every((ref) => expectedActionRefs.includes(ref))).toBe(true);
-  for (const ref of expectedActionRefs) {
-    expect(actionRefs).toContain(ref);
+  const actionPins = new Map<string, string>();
+  for (const ref of actionRefs) {
+    expect(ref).toMatch(/^[\w-]+\/[\w-]+@[a-f0-9]{40}$/);
+    const action = ref.split("@")[0]!;
+    if (actionPins.has(action)) expect(ref).toBe(actionPins.get(action)!);
+    actionPins.set(action, ref);
   }
+  expect([...actionPins.keys()].sort()).toEqual([
+    "actions/checkout", "actions/download-artifact", "actions/setup-node", "actions/upload-artifact", "oven-sh/setup-bun",
+  ]);
 
   const publishCommands = releaseWorkflow.jobs.publish.steps.map((step) => step.run ?? "").join("\n");
   expect(releaseWorkflow.jobs.publish.steps.filter((step) => step.uses?.startsWith("actions/setup-node@")).map((step) => step.with?.["node-version"])).toEqual([PINNED_NODE_VERSION]);

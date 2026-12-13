@@ -1,0 +1,26 @@
+<div class="dither-rule" data-dither-rule aria-hidden="true"><canvas class="dither-rule-canvas"></canvas></div>
+<footer class="site-footer">
+  <div class="container colophon-grid">
+    <div class="colophon-brand">
+      <a class="brand" href="{{ get_url(path='/') }}" style="font-size:16px;" aria-label="{{ s.home_aria }}">
+        <span class="brand-seal" style="width:28px;height:28px;" aria-hidden="true">
+          {% include "partials/brand-seal.html" %}
+        </span>
+        <span class="brand-wordmark">{{ s.site_name }}</span>
+      </a>
+      <span class="colophon-edition">{{ s.footer_edition }}</span>
+    </div>
+
+    <p class="footer-credit">{{ s.footer_credit }}</p>
+
+    <nav class="footer-links" aria-label="{{ s.footer_nav_aria }}">
+      {%- for link in s.footer_links %}
+      {%- if link.external %}
+      <a href="{{ link.path }}" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>
+      {%- else %}
+      <a href="{{ get_url(path=link.path) }}">{{ link.label }}</a>
+      {%- endif %}
+      {%- endfor %}
+    </nav>
+  </div>
+</footer>

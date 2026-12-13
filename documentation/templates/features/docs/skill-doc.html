@@ -1,0 +1,59 @@
+{% extends "features/docs/layout.html" %}
+{% import "macros/terminal.html" as terminal %}
+
+{% block docs_article %}
+{%- set dsec = get_section(path="docs/_index.md") -%}
+{%- set sk_sec = get_section(path="skills/_index.md") -%}
+{%- set de = dsec.extra -%}
+{%- set sd = de.skill_doc -%}
+{%- set sk = get_page(path="skills/" ~ page.extra.skill_id ~ ".md") -%}
+{%- set sk_e = sk.extra -%}
+<nav class="doc-breadcrumb" aria-label="{{ sd.breadcrumb_aria }}">
+  <a href="{{ get_url(path=sd.breadcrumb_root_path) }}">{{ sd.breadcrumb_root }}</a>
+  <span aria-hidden="true">/</span>
+  <span aria-current="page">{{ sk_e.id }}</span>
+</nav>
+<h1 class="is-mono-title">{{ sk_e.id }}</h1>
+<p class="doc-lead">{{ sk_e.summary }}</p>
+
+<div class="doc-callout">
+  <strong>{{ sd.authority_prefix }}{{ sk_e.category }}{{ sd.authority_mid }}{{ sk_e.source_group }}{{ sd.authority_suffix }}</strong> {{ sk_e.authority }}
+</div>
+
+<h2 id="when">{{ sd.h_when }}</h2>
+<p>{{ sk_e.when }}</p>
+
+<h2 id="output">{{ sd.h_output }}</h2>
+<p>{{ sk_e.output }}</p>
+
+<h2 id="invoke">{{ sd.h_invoke }}</h2>
+{{ terminal::well(label=sd.invoke_bar, cmd=sk_e.example, sigil=sd.invoke_sigil, copy_label=s.copy_label, copy_aria=de.copy_aria_prefix ~ sd.invoke_bar) }}
+<p>{{ sd.invoke_note }}</p>
+
+<h2 id="install">{{ sd.h_install }}</h2>
+{{ terminal::well(label=sd.install_bar, cmd=sk_e.install_cmd, sigil=sd.install_sigil, copy_label=s.copy_label, copy_aria=de.copy_aria_prefix ~ sd.install_bar) }}
+
+<h2 id="contract">{{ sd.h_contract }}</h2>
+<p>{{ sd.contract_before }}<a href="{{ sk_e.source_url }}" target="_blank" rel="noopener noreferrer">{{ sk_e.id }}{{ sd.contract_after }}</a>.</p>
+
+<div class="doc-footer-nav">
+  <a class="text-action" href="{{ get_url(path='/skills/' ~ sk_e.id ~ '/') }}">
+    <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-left-12"/></svg>
+    <span>{{ sd.footer_back }}</span>
+  </a>
+  <a class="text-action" href="{{ get_url(path='/cli/') }}?skill={{ sk_e.id }}">
+    <span>{{ sk_sec.extra.inspector.send_to_cli }}</span>
+    <svg class="icon icon-12" aria-hidden="true"><use href="#i-terminal-12"/></svg>
+  </a>
+</div>
+{% endblock docs_article %}
+
+{% block docs_toc %}
+{%- set dsec = get_section(path="docs/_index.md") -%}
+{%- set sd = dsec.extra.skill_doc -%}
+<a class="toc-link" href="#when" data-toc-id="when" aria-current="true">{{ sd.h_when }}</a>
+<a class="toc-link" href="#output" data-toc-id="output">{{ sd.h_output }}</a>
+<a class="toc-link" href="#invoke" data-toc-id="invoke">{{ sd.h_invoke }}</a>
+<a class="toc-link" href="#install" data-toc-id="install">{{ sd.h_install }}</a>
+<a class="toc-link" href="#contract" data-toc-id="contract">{{ sd.h_contract }}</a>
+{% endblock docs_toc %}

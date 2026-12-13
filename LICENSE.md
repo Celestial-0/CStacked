@@ -1,6 +1,6 @@
 # CStacked licensing
 
-Copyright (c) 2026 Celestial-0
+Copyright (c) 2026 Yash Kumar Singh (Celestial-0)
 
 CStacked uses a split license declared in `package.json` as SPDX
 `(MIT AND CC-BY-4.0)`:
@@ -20,16 +20,17 @@ written material in the CStacked package are licensed under the
 [Creative Commons Attribution 4.0 International License (CC BY 4.0)][cc-by].
 
 You may copy, redistribute, adapt, and use this material commercially, provided
-that you give appropriate credit to Celestial-0, link to the license, indicate
-changes, and do not imply endorsement. The full legal terms are the canonical
-license text at the link above.
+that you give appropriate credit to Yash Kumar Singh (Celestial-0), link to the
+license, indicate changes, and do not imply endorsement. The full legal terms
+are the canonical license text at the link above.
 
 When sharing a skill or an adaptation, retain the applicable `NOTICE.md` file
 and this attribution information where reasonably practicable. A suggested
 credit is:
 
-> Adapted from [CStacked by Celestial-0](https://github.com/Celestial-0/CStacked),
-> licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+> Adapted from [CStacked](https://github.com/Celestial-0/CStacked) by Yash Kumar
+> Singh (Celestial-0), licensed under
+> [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 > Changes: describe your changes here.
 
 ## CLI executable, TypeScript source, and repository tooling: MIT
@@ -38,7 +39,7 @@ The published `cstacked` CLI executable (`dist/cstacked.mjs`), TypeScript source
 code (`cli/`), build and verification scripts (`scripts/`), tests (`tests/`),
 workflows, and other repository tooling are licensed under the MIT License:
 
-> Copyright (c) 2026 Celestial-0
+> Copyright (c) 2026 Yash Kumar Singh (Celestial-0)
 >
 > Permission is hereby granted, free of charge, to any person obtaining a copy
 > of this software and associated documentation files (the “Software”), to deal

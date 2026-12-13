@@ -1,0 +1,20 @@
+{%- set h = section.extra.hero -%}
+<div class="hero-top">
+  <h1 class="hero-title" id="hero-title">{{ h.title_plain }} <em>{{ h.title_em }}</em></h1>
+  <div class="hero-pitch">
+    <p class="hero-lead">{{ h.lead_before }} <a class="hero-inline-token" href="{{ get_url(path=h.lead_token_path) }}">{{ h.lead_token }}</a> {{ h.lead_after }}</p>
+    <div class="hero-cta-row">
+      <a class="btn btn-primary" id="hero-primary-action" href="{{ get_url(path=h.primary_cta_path) }}">
+        <span>{{ h.primary_cta }}</span>
+        <svg class="icon icon-arrow-shift" aria-hidden="true"><use href="#i-arrow"/></svg>
+      </a>
+      <div class="hero-cli-pill">
+        <span class="hero-cli-cmd"><span class="prompt-sigil">{{ h.cli_sigil }}</span>{{ h.cli_cmd }}</span>
+        <button class="copy-mini" type="button" data-copy="{{ h.cli_cmd }}" aria-label="{{ h.cli_copy_aria }}">
+          <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
+          <span>{{ s.copy_label }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

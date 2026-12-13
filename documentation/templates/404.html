@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{% block title %}{{ docs_sec.extra.not_found.title }}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
+{% block description %}{{ docs_sec.extra.not_found.lead }}{% endblock description %}
+{% block og_title %}{{ docs_sec.extra.not_found.title }}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
+{% block og_description %}{{ docs_sec.extra.not_found.lead }}{% endblock og_description %}
+{% block active_nav %}docs{% endblock active_nav %}
+
+{% block content %}
+{%- set dsec = get_section(path="docs/_index.md") -%}
+{%- set nf = dsec.extra.not_found -%}
+<section class="page-shell container">
+  <div class="docs-article">
+    <h1>{{ nf.title }}</h1>
+    <p class="doc-lead">{{ nf.lead }}</p>
+    <p><a class="btn btn-primary" href="{{ get_url(path=nf.cta_path) }}">{{ nf.cta }}</a></p>
+  </div>
+</section>
+{% endblock content %}
