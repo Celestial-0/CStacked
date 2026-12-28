@@ -15,5 +15,5 @@ example = "Use edit-prose to tighten the supplied release note while preserving 
 authority = "Preserves protected content and edits named files only with explicit authorization."
 limit_badge = "Opt-in only"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/communication/edit-prose/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill edit-prose --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill edit-prose --agent universal"
 +++

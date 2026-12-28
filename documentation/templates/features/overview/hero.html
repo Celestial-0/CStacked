@@ -8,13 +8,15 @@
         <span>{{ h.primary_cta }}</span>
         <svg class="icon icon-arrow-shift" aria-hidden="true"><use href="#i-arrow"/></svg>
       </a>
+      {%- set hero_cli_cmd = h.cli_cmd | replace(from="{pkg_spec}", to=collection.pkg_spec) %}
       <div class="hero-cli-pill">
-        <span class="hero-cli-cmd"><span class="prompt-sigil">{{ h.cli_sigil }}</span>{{ h.cli_cmd }}</span>
-        <button class="copy-mini" type="button" data-copy="{{ h.cli_cmd }}" aria-label="{{ h.cli_copy_aria }}">
+        <span class="hero-cli-cmd"><span class="prompt-sigil">{{ h.cli_sigil }}</span>{{ hero_cli_cmd }}</span>
+        <button class="copy-mini" type="button" data-copy="{{ hero_cli_cmd }}" aria-label="{{ h.cli_copy_aria }}">
           <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
           <span>{{ s.copy_label }}</span>
         </button>
       </div>
     </div>
+    <p class="hero-install-note">{{ h.install_note }} <a href="{{ get_url(path='/docs/installation/', trailing_slash=true) }}#source">{{ h.source_label }}</a>.</p>
   </div>
 </div>

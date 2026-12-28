@@ -15,5 +15,5 @@ example = "Use comment-pr to draft a reply to this review finding with exact sou
 authority = "Drafting never authorizes posting; publishing requires explicit authority and verified delivery."
 limit_badge = "Explicit external authority"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/comment-pr/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill comment-pr --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill comment-pr --agent universal"
 +++

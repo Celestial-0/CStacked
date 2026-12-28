@@ -1,10 +1,9 @@
 {% extends "base.html" %}
-{% import "macros/terminal.html" as terminal %}
 
 {% block title %}{{ section.title }}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
-{% block description %}{{ section.description }}{% endblock description %}
+{% block description %}{{ section.description | replace(from="{pkg_spec}", to=collection.pkg_spec) }}{% endblock description %}
 {% block og_title %}{{ section.title }}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
-{% block og_description %}{{ section.description }}{% endblock og_description %}
+{% block og_description %}{{ section.description | replace(from="{pkg_spec}", to=collection.pkg_spec) }}{% endblock og_description %}
 {% block active_nav %}cli{% endblock active_nav %}
 
 {% block content %}
@@ -14,7 +13,7 @@
   <div class="page-header">
     <div>
       <h1 class="page-title" id="cli-heading" tabindex="-1">{{ c.heading }}</h1>
-      <p class="page-lead">{{ c.lead_html | safe }}</p>
+      <p class="page-lead">{{ c.lead_html | replace(from="{pkg_spec}", to=collection.pkg_spec) | safe }} <a href="{{ get_url(path=c.source_path, trailing_slash=true) }}#source">{{ c.source_cta }}</a>.</p>
     </div>
     <a class="btn btn-secondary" href="{{ get_url(path=c.ref_path) }}">
       <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>
@@ -31,7 +30,7 @@
         </div>
         <div class="seg-control" id="cli-route-group" role="group" aria-label="{{ g.route.aria }}">
           {%- for opt in g.route.options %}
-          <button class="seg-btn" type="button" data-cli-route="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-{{ opt.icon }}"/></svg><span>{{ opt.html | safe }}</span></button>
+          <button class="seg-btn" type="button" data-cli-route="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-{{ opt.icon }}"/></svg><span>{{ opt.html | replace(from="{pkg_spec}", to=collection.pkg_spec) | safe }}</span></button>
           {%- endfor %}
         </div>
       </div>
@@ -72,7 +71,9 @@
               <button class="seg-btn" type="button" data-cli-scope="{{ opt.value }}" aria-pressed="{% if loop.first %}true{% else %}false{% endif %}"><svg class="icon" aria-hidden="true"><use href="#i-{{ opt.icon }}"/></svg><span>{{ opt.html | safe }}</span></button>
               {%- endfor %}
             </div>
-            <input class="cli-dir-input" id="cli-dir-path" type="text" value="{{ c.default_dir }}" aria-label="{{ c.dir_aria }}" spellcheck="false" hidden>
+            <label class="cli-label" id="cli-dir-label" for="cli-dir-path" hidden>{{ c.dir_aria }}</label>
+            <input class="cli-dir-input" id="cli-dir-path" type="text" value="{{ c.default_dir }}" autocomplete="off" spellcheck="false" hidden>
+            <p class="cli-hint" id="cli-dir-error" hidden>{{ c.explain.v_scope_dir_invalid }}</p>
           </div>
 
           <div class="cli-group" id="cli-targets-group-wrap">
@@ -105,12 +106,23 @@
             </div>
 
             <div class="skill-picker-box" id="cli-skill-picker" hidden>
+              <label class="cli-label" for="cli-skill-filter">{{ c.skill_filter_label }}</label>
               <div class="skill-picker-top">
-                <input class="skill-picker-search" id="cli-skill-filter" type="search" placeholder="{{ c.skill_filter_placeholder }}" aria-label="{{ c.skill_filter_placeholder }}" autocomplete="off" spellcheck="false">
+                <input class="skill-picker-search" id="cli-skill-filter" type="search" placeholder="{{ c.skill_filter_placeholder }}" aria-controls="cli-skill-chips" autocomplete="off" spellcheck="false">
                 <button class="wb-step-nav" type="button" id="cli-skill-clear">{{ c.skill_clear_label }}</button>
               </div>
-              <div class="skill-picker-grid" id="cli-skill-chips"></div>
+              <div class="skill-picker-grid" id="cli-skill-chips" role="group" aria-label="{{ g.subset.label }}"></div>
+              <p class="cli-hint" id="cli-skill-empty" role="status" hidden>{{ c.skill_empty }}</p>
             </div>
+
+            {%- set workflow_page = get_page(path="skills/" ~ c.workflow.skill ~ ".md") %}
+            <div class="cli-install-note" id="cli-workflow-note" hidden>
+              <p id="cli-workflow-requirement">{{ workflow_page.extra.workflow_install.note }}</p>
+              <button class="wb-step-nav" type="button" id="cli-add-companion" aria-describedby="cli-workflow-requirement">{{ c.workflow.add_label }}</button>
+            </div>
+            <p class="cli-install-note" id="cli-lean-requirements" hidden>
+              {{ c.lean.requirements }} <a href="{{ get_url(path=c.lean.path, trailing_slash=true) }}">{{ c.lean.cta }}</a>
+            </p>
           </div>
 
           <div class="cli-group" id="cli-flags-wrap">
@@ -150,7 +162,7 @@
     <aside class="cli-output-col" aria-live="polite">
       <h2>{{ c.output_heading }}</h2>
 
-      {{ terminal::well(label=c.output_bar_default, cmd="", sigil=c.cmd_sigil, copy_label=c.copy_cmd_label, label_id="cli-output-label", copy_id="cli-copy-main", body_id="cli-generated-cmd") }}
+      {{ <terminal.well label={c.output_bar_default} cmd="" sigil={c.cmd_sigil} copy_label={c.copy_cmd_label} label_id="cli-output-label" copy_id="cli-copy-main" body_id="cli-generated-cmd" /> }}
 
       <div class="authority-callout" id="cli-force-warning" hidden>
         <svg class="icon" aria-hidden="true" style="margin-top:2px;"><use href="#i-lock"/></svg>
@@ -164,16 +176,18 @@
 
       <div class="cli-quick-recipes">
         <span class="cli-label">{{ c.recipes_label }}</span>
+        {%- set recipe_status = c.recipe_status_default | replace(from="{pkg_spec}", to=collection.pkg_spec) %}
+        {%- set recipe_list = c.recipe_list_default | replace(from="{pkg_spec}", to=collection.pkg_spec) %}
         <div class="recipe-row">
-          <code id="cli-recipe-status">{{ c.recipe_status_default }}</code>
-          <button class="copy-mini" type="button" id="cli-copy-status" data-copy="{{ c.recipe_status_default }}">
+          <code id="cli-recipe-status">{{ recipe_status }}</code>
+          <button class="copy-mini" type="button" id="cli-copy-status" aria-label="{{ c.copy_status_label }}" data-copy="{{ recipe_status }}">
             <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
             <span>{{ s.copy_label }}</span>
           </button>
         </div>
         <div class="recipe-row">
-          <code id="cli-recipe-list">{{ c.recipe_list_default }}</code>
-          <button class="copy-mini" type="button" id="cli-copy-list" data-copy="{{ c.recipe_list_default }}">
+          <code id="cli-recipe-list">{{ recipe_list }}</code>
+          <button class="copy-mini" type="button" id="cli-copy-list" aria-label="{{ c.copy_list_label }}" data-copy="{{ recipe_list }}">
             <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
             <span>{{ s.copy_label }}</span>
           </button>
@@ -188,7 +202,13 @@
 <script id="cli-data" type="application/json">
 {
   "defaultDir": {{ section.extra.default_dir | json_encode() | safe }},
-  "explain": {{ section.extra.explain | json_encode() | safe }}
+  "workflow": {{ section.extra.workflow | json_encode() | safe }},
+  "lean": {{ section.extra.lean | json_encode() | safe }},
+  "explain": {
+    {%- for k, v in section.extra.explain %}
+    {{ k | json_encode() | safe }}: {{ v | replace(from="{pkg_spec}", to=collection.pkg_spec) | replace(from="{version_tag}", to=collection.version_tag) | json_encode() | safe }}{% if not loop.last %},{% endif %}
+    {%- endfor %}
+  }
 }
 </script>
 {% endblock page_data %}

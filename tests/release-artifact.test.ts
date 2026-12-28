@@ -87,6 +87,8 @@ function createReleaseCandidate() {
     sha: sourceSha,
     head: sourceSha,
     tagCommit: sourceSha,
+    tagMessage: "Release v0.0.2\n\nCSTACKED-PRIVATE-TRIALS: PASS\nCSTACKED-BLIND-GRADING: PASS\n",
+    tagVerified: true,
     onMain: true,
     repo: publisherRepository as string,
     ref: "refs/tags/v0.0.2",
@@ -150,7 +152,7 @@ test("shared release contract defines canonical metadata and accepts a valid syn
   expect(EXPECTED_BIN_NAME).toBe("cstacked");
   expect(EXPECTED_BIN_PATH).toBe("dist/cstacked.mjs");
   expect([PINNED_NODE_VERSION, PINNED_MINIMUM_NODE_VERSION, PINNED_NPM_VERSION, PINNED_BUN_VERSION, PINNED_SKILLS_VERSION])
-    .toEqual(["26.15.0", "24.24.0", "11.21.3", "1.4.5", "1.10.1"]);
+    .toEqual(["26.15.0", "24.24.0", "11.21.3", "1.5.0", "1.10.1"]);
 
   expect(() => assertPackageManifest(createValidManifest())).not.toThrow();
   expect(() => assertReleaseManifest(createValidManifest())).not.toThrow();
@@ -290,6 +292,9 @@ test.each<[string, (value: ReleaseCandidate) => void]>([
   ["deleted tag", (value) => { value.event.deleted = true; }],
   ["forced tag", (value) => { value.event.forced = true; }],
   ["replaced existing tag", (value) => { value.event.before = "b".repeat(40); }],
+  ["unverified tag signature", (value) => { value.tagVerified = false; }],
+  ["missing private trial attestation", (value) => { value.tagMessage = "CSTACKED-BLIND-GRADING: PASS"; }],
+  ["missing blind grading attestation", (value) => { value.tagMessage = "CSTACKED-PRIVATE-TRIALS: PASS"; }],
   ["unapproved commit", (value) => { value.onMain = false; }],
   ["moved tag", (value) => { value.tagCommit = "b".repeat(40); }],
   ["wrong checkout", (value) => { value.head = "b".repeat(40); }],
@@ -388,7 +393,7 @@ function copyReleaseScripts(targetRoot: string): void {
   }
 }
 
-test.each(["lightweight", "annotated"])("%s tag validation requires an existing npm package and an absent target version, failing closed on registry errors", (tagType) => {
+test.each(["annotated", "lightweight"])("%s tag validation enforces the private gate and fails closed on registry errors", (tagType) => {
   const directory = mkdtempSync(join(tmpdir(), "cstacked-registry-guards-"));
   sandboxes.push(directory);
   const checkout = join(directory, "checkout");
@@ -422,7 +427,14 @@ test.each(["lightweight", "annotated"])("%s tag validation requires an existing 
         status: 200,
         body: { object: tagType === "annotated" ? { type: "tag", sha: tagObjectSha } : { type: "commit", sha } },
       },
-      [`https://api.github.com/repos/${publisherRepository}/git/tags/${tagObjectSha}`]: { status: 200, body: { object: { type: "commit", sha } } },
+      [`https://api.github.com/repos/${publisherRepository}/git/tags/${tagObjectSha}`]: {
+        status: 200,
+        body: {
+          object: { type: "commit", sha },
+          message: "Release v0.0.2\n\nCSTACKED-PRIVATE-TRIALS: PASS\nCSTACKED-BLIND-GRADING: PASS\n",
+          verification: { verified: true, reason: "valid" },
+        },
+      },
       [packageURL]: { status: packageStatus, body: {} },
       [`${packageURL}/0.0.2`]: { status: versionStatus, body: {} },
     };
@@ -441,9 +453,54 @@ test.each(["lightweight", "annotated"])("%s tag validation requires an existing 
       }),
     });
     if (result.error) throw result.error;
-    expect(result.status).toBe(packageStatus === 200 && versionStatus === 404 ? 0 : 1);
-    expect(result.stdout + result.stderr).toContain(diagnostic);
+    expect(result.status).toBe(tagType === "annotated" && packageStatus === 200 && versionStatus === 404 ? 0 : 1);
+    expect(result.stdout + result.stderr).toContain(tagType === "annotated"
+      ? diagnostic
+      : "release requires a signed annotated tag with private-gate attestations");
   }
+}, 20000);
+
+test("release validation rejects a lightweight tag before package lookup", () => {
+  const directory = mkdtempSync(join(tmpdir(), "cstacked-lightweight-tag-"));
+  sandboxes.push(directory);
+  const checkout = join(directory, "checkout");
+  createSyntheticCollection(checkout);
+  copyReleaseScripts(checkout);
+  const git = (args: string[]) => {
+    const result = spawnSync("git", args, { cwd: checkout, encoding: "utf8", env: cleanSubprocessEnv({ GIT_TERMINAL_PROMPT: "0" }) });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  };
+  git(["init", "--initial-branch=main"]);
+  git(["add", "package.json"]);
+  git(["-c", "user.name=Release Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "commit", "-m", "Fixture"]);
+  git(["remote", "add", "origin", checkout]);
+  const sha = git(["rev-parse", "HEAD"]);
+  const eventPath = join(directory, "event.json");
+  writeFileSync(eventPath, JSON.stringify(createReleaseCandidate().event));
+  const preload = join(directory, "registry-fixture.ts");
+  const refURL = `https://api.github.com/repos/${publisherRepository}/git/ref/tags/v0.0.2`;
+  writeFileSync(preload, `globalThis.fetch = async (input) => {
+    if (String(input) === ${JSON.stringify(refURL)}) return new Response(JSON.stringify({ object: { type: "commit", sha: ${JSON.stringify(sha)} } }), { status: 200 });
+    throw new Error("Unexpected external request: " + input);
+  };\n`);
+  const result = spawnSync(process.execPath, ["--preload", preload, join(checkout, "scripts/release.ts"), "validate"], {
+    cwd: checkout,
+    encoding: "utf8",
+    env: cleanSubprocessEnv({
+      GH_TOKEN: "external-api-fixture",
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_SHA: sha,
+      GITHUB_REPOSITORY: publisherRepository,
+      GITHUB_REF: "refs/tags/v0.0.2",
+      GITHUB_WORKFLOW_REF: `${publisherRepository}/.github/workflows/release.yml@refs/tags/v0.0.2`,
+    }),
+  });
+  if (result.error) throw result.error;
+  expect(result.status).toBe(1);
+  expect(result.stdout + result.stderr).toContain("release requires a signed annotated tag with private-gate attestations");
 }, 20000);
 
 test("assertNpmArchive distinguishes workspace verification from clean-checkout handoff verification", () => {

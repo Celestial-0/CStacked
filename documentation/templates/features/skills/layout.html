@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% import "macros/terminal.html" as terminal %}
 
 {% block title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
 {% block description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock description %}
@@ -31,7 +30,7 @@
     "countSingular": {{ sk_sec.extra.count_singular | json_encode() | safe }},
     "countPlural": {{ sk_sec.extra.count_plural | json_encode() | safe }},
     "sourcePrefix": {{ sk_sec.extra.inspector.source_prefix | json_encode() | safe }},
-    "installPrefix": {{ sk_sec.extra.inspector.install_prefix | json_encode() | safe }},
+    "installPrefix": {{ sk_sec.extra.inspector.install_prefix | replace(from="{pkg_spec}", to=collection.pkg_spec) | json_encode() | safe }},
     "installSuffix": {{ sk_sec.extra.inspector.install_suffix | json_encode() | safe }}
   }
 }

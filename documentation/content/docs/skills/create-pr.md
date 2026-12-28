@@ -1,6 +1,6 @@
 +++
 title = "create-pr"
-description = "Draft a problem-first PR description or explicitly create the PR."
+description = "Draft a new PR description or open a PR on request."
 weight = 24
 template = "features/docs/skill-doc.html"
 

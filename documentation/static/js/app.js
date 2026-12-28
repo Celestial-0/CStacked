@@ -5,6 +5,7 @@ import { initSkills } from './features/skills.js';
 import { initCLI } from './features/cli.js';
 import { initDocs } from './features/docs.js';
 import { initMotion } from './features/motion.js';
+import { initFigures } from './features/figures.js';
 
 const catalog = readJSON('site-catalog');
 
@@ -17,4 +18,5 @@ initSkills(catalog, {
 });
 initCLI(catalog);
 initDocs();
+initFigures();
 initMotion();

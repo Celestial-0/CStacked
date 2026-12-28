@@ -4,51 +4,12 @@ export function initMotion() {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const meterWrap = $('.scroll-meter');
   const meterFill = $('#scroll-meter-fill');
-  const plates = $$('[data-parallax="plate"]');
-  const parallaxCols = $$('[data-parallax-col]');
-  const revealTargets = $$('[data-reveal], [data-reveal-item]');
-
-  // 1. Scroll Reveal Choreography (armed strictly after user scroll so static initial renders stay 100% opaque)
-  let revealsArmed = false;
-  let revealObserver = null;
-
-  function armScrollReveals() {
-    if (revealsArmed || reduceMotion.matches || !revealTargets.length) return;
-    revealsArmed = true;
-    const vh = window.innerHeight || 900;
-    revealTargets.forEach((el) => {
-      const r = el.getBoundingClientRect();
-      if (r.top < vh * 0.96) el.classList.add('is-revealed');
-    });
-    document.documentElement.classList.add('js-scroll-armed');
-    if ('IntersectionObserver' in window) {
-      revealObserver = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add('is-revealed');
-              revealObserver.unobserve(entry.target);
-            }
-          });
-        },
-        { rootMargin: '0px 0px -36px 0px', threshold: 0.08 }
-      );
-      revealTargets.forEach((el) => {
-        if (!el.classList.contains('is-revealed')) revealObserver.observe(el);
-      });
-    } else {
-      revealTargets.forEach((el) => el.classList.add('is-revealed'));
-    }
-  }
-
-  // 2. Scroll Progress Meter + Plate & Column Parallax + Live HUD
-  const plateHudRefs = plates.map((plate) => {
+  const plateHudRefs = $$('figure[data-hud-base]').map((plate) => {
     const hud = plate.querySelector('.plate-hud');
     const baseText = plate.dataset.hudBase || (hud ? hud.textContent.trim() : '');
     const algo = plate.dataset.hudAlgo || (baseText.includes('BAYER') ? 'BAYER 8×8' : 'ATKINSON');
     const img = plate.querySelector('.plate-art-img');
     return {
-      plate,
       hud,
       baseText,
       algo,
@@ -58,25 +19,7 @@ export function initMotion() {
     };
   });
 
-  function resetReducedMotionState() {
-    plates.forEach((fig) => {
-      fig.style.transform = '';
-    });
-    parallaxCols.forEach((col) => {
-      col.style.transform = '';
-    });
-    plateHudRefs.forEach(({ hud, baseText, reticle }) => {
-      if (hud) hud.textContent = baseText;
-      if (reticle) reticle.classList.remove('is-visible');
-    });
-    if (revealObserver) {
-      revealObserver.disconnect();
-      revealObserver = null;
-    }
-    revealTargets.forEach((el) => el.classList.add('is-revealed'));
-  }
-
-  // 4. Canonical 8×8 Bayer Matrix (matches Plates 01-03 & cstacked-concept.html)
+  // Plates 01 to 03 and cstacked-concept.html use the same 8×8 Bayer matrix.
   const BAYER8 = new Uint8Array([
      0, 32,  8, 40,  2, 34, 10, 42,
     48, 16, 56, 24, 50, 18, 58, 26,
@@ -115,8 +58,11 @@ export function initMotion() {
 
   let ruleRafId = 0;
   let ruleLastStep = 0;
+  let ruleStopAt = 0;
   let ruleScrollBias = 0;
   const RULE_STEP_MS = 28;
+  // Stop the animation so that readers can concentrate on the route or caption.
+  const DIVIDER_MOTION_MS = 3600;
 
   function ensureRuleBuffer(r) {
     const w = Math.max(48, Math.ceil((r.el.clientWidth || window.innerWidth || 1440) / 2));
@@ -205,6 +151,7 @@ export function initMotion() {
 
   function stepRuleLoop(now) {
     ruleRafId = 0;
+    if (now >= ruleStopAt) return;
     if (reduceMotion.matches || document.visibilityState !== 'visible') return;
     if (!ditherRuleItems.some((r) => r.visible)) return;
 
@@ -228,6 +175,7 @@ export function initMotion() {
     const anyVisible = ditherRuleItems.some((r) => r.visible);
     if (anyVisible && !ruleRafId) {
       ruleLastStep = performance.now();
+      ruleStopAt = ruleLastStep + DIVIDER_MOTION_MS;
       ruleRafId = requestAnimationFrame(stepRuleLoop);
     } else if (!anyVisible && ruleRafId) {
       cancelAnimationFrame(ruleRafId);
@@ -285,6 +233,7 @@ export function initMotion() {
   let ditherTick = 0;
   let bandRafId = 0;
   let bandLastStep = 0;
+  let bandStopAt = 0;
   const DITHER_STEP_MS = 145;
 
   function ensureDitherBuffer(b) {
@@ -368,6 +317,7 @@ export function initMotion() {
 
   function stepBandLoop(now) {
     bandRafId = 0;
+    if (now >= bandStopAt) return;
     if (reduceMotion.matches || document.visibilityState !== 'visible') return;
     if (!ditherBands.some((b) => b.visible)) return;
 
@@ -395,6 +345,7 @@ export function initMotion() {
     const anyVisible = ditherBands.some((b) => b.visible);
     if (anyVisible && !bandRafId) {
       bandLastStep = performance.now();
+      bandStopAt = bandLastStep + DIVIDER_MOTION_MS;
       bandRafId = requestAnimationFrame(stepBandLoop);
     } else if (!anyVisible && bandRafId) {
       cancelAnimationFrame(bandRafId);
@@ -440,46 +391,11 @@ export function initMotion() {
       }
     }
 
-    if (reduceMotion.matches) {
-      resetReducedMotionState();
-      return;
-    }
-
-    if (scrollTop > 4 && !revealsArmed) {
-      armScrollReveals();
-    }
+    if (reduceMotion.matches) return;
 
     ruleScrollBias = scrollTop * 0.14;
 
     const vh = window.innerHeight || 900;
-    const allowParallax = window.innerWidth > 960;
-
-    plates.forEach((fig) => {
-      if (!allowParallax) {
-        fig.style.transform = '';
-        return;
-      }
-      const r = fig.getBoundingClientRect();
-      if (r.bottom < -120 || r.top > vh + 120) return;
-      const norm = (r.top + r.height * 0.5 - vh * 0.5) / (vh * 0.5 + r.height * 0.5);
-      const clamped = Math.max(-1, Math.min(1, norm));
-      const shiftY = Math.round(clamped * 14);
-      fig.style.transform = `translate3d(0, ${shiftY}px, 0)`;
-    });
-
-    parallaxCols.forEach((col) => {
-      if (!allowParallax) {
-        col.style.transform = '';
-        return;
-      }
-      const r = col.getBoundingClientRect();
-      if (r.bottom < -120 || r.top > vh + 120) return;
-      const norm = (r.top + r.height * 0.5 - vh * 0.5) / (vh * 0.5 + r.height * 0.5);
-      const clamped = Math.max(-1, Math.min(1, norm));
-      const driftY = Math.round(clamped * -10);
-      col.style.transform = `translate3d(0, ${driftY}px, 0)`;
-    });
-
     ditherBands.forEach((b) => {
       if (!b.visible) return;
       const r = b.el.getBoundingClientRect();
@@ -499,13 +415,18 @@ export function initMotion() {
   window.addEventListener('scroll', requestScrollTick, { passive: true });
   updateScrollEffects();
 
-  // 3. Interactive Plate Calibration Reticle
+  // Calibration reticle for the interactive plate
   plateHudRefs.forEach(({ hud, baseText, algo, img, media, reticle }) => {
     if (!media) return;
     const maxX = Math.round((Number(img && img.getAttribute('width')) || 840) / 3);
     const maxY = Math.round((Number(img && img.getAttribute('height')) || 540) / 3);
 
     media.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' || e.target.closest('.plate-pin')) {
+        if (hud) hud.textContent = baseText;
+        if (reticle) reticle.classList.remove('is-visible');
+        return;
+      }
       const rect = media.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const px = Math.max(0, Math.min(maxX - 1, Math.floor(((e.clientX - rect.left) / rect.width) * maxX)));
@@ -573,7 +494,10 @@ export function initMotion() {
         cancelAnimationFrame(scrollRafId);
         scrollRafId = 0;
       }
-      resetReducedMotionState();
+      plateHudRefs.forEach(({ hud, baseText, reticle }) => {
+        if (hud) hud.textContent = baseText;
+        if (reticle) reticle.classList.remove('is-visible');
+      });
       ditherBands.forEach((b) => {
         delete b.el.dataset.ditherLive;
       });

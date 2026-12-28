@@ -17,5 +17,5 @@ limit_badge = "Stops before merge"
 gate_tier = "readiness-gate"
 tone = "teal"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/prepare-pr/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill prepare-pr --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill prepare-pr --agent universal"
 +++

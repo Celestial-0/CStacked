@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  ZOLA_VERSION: '0.22.0'
-  ZOLA_SHA256: f1d491f8956b94384c27d75cb6b2bf60d3916d1ade9564bcbfe7c03f0258aebf
+  ZOLA_VERSION: '0.23.6'
+  ZOLA_SHA256: 8f5132b3522412d04e395e0b25f6d68613ad272a873e54a2b3ebf664873024a4
 
 jobs:
   build:
@@ -31,13 +31,14 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: '1.4.5'
+          bun-version: '1.5.0'
       - name: Install pinned development tools
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Check documentation parity and client behavior
         run: |
           bun run docs:check
-          bun test tests/docs-client-core.test.ts tests/docs-parity.test.ts
+          bun run docs:examples
+          bun test tests/docs-client-core.test.ts tests/docs-parity.test.ts tests/docs-links.test.ts
       - name: Install pinned Zola release
         run: |
           archive="$RUNNER_TEMP/zola.tar.gz"
@@ -57,12 +58,14 @@ jobs:
           PAGES_BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           test "$(zola --version)" = "zola ${ZOLA_VERSION}"
+          CSTACKED_TEST_ZOLA=1 bun test tests/docs-build.test.ts --timeout 60000
           zola --root documentation check
           if [ -n "$PAGES_BASE_URL" ]; then
             zola --root documentation build --base-url "$PAGES_BASE_URL"
           else
             zola --root documentation build
           fi
+          bun run docs:links
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

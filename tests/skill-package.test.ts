@@ -113,6 +113,40 @@ test("real repository checkout passes package check directly without copying", (
   expect(result.output).toContain(`PASS CStacked package: ${CANONICAL_CSTACKED_SKILLS.length} skill(s)`);
 });
 
+test("each entrypoint links to a local copy of the destination check", () => {
+  const reference = "references/celestials-taste.md";
+  const canonical = readFileSync(join(sourceCheckout, reference), "utf8");
+  expect(canonical).toContain("## Check the destination skill");
+  for (const { id, entrypoint, sourceRoot } of assertCStackedCollection(sourceCheckout)) {
+    expect(readFileSync(join(sourceCheckout, entrypoint), "utf8"), id).toContain("(" + reference + ")");
+    expect(readFileSync(join(sourceCheckout, sourceRoot, reference), "utf8"), id).toBe(canonical);
+  }
+});
+
+// The package validator checks file paths. Also check the sections used at these handoffs.
+test.each([
+  { id: "cstacked", reference: "celestials-taste", section: "Check the destination skill" },
+  { id: "cstacked", reference: "routes", section: "Collection help" },
+  { id: "codebase-design", reference: "celestials-taste", section: "Check the destination skill" },
+  { id: "technical-research", reference: "research", section: "Carry evidence across an owner decision" },
+  { id: "plan-project", reference: "planning", section: "Check the remaining scope" },
+  { id: "plan-project", reference: "planning", section: "Plan artifact" },
+])("$id points to the local section: $section", ({ id, reference, section }) => {
+  const root = sourceRoot(sourceCheckout, id);
+  const path = `references/${reference}.md`;
+  const anchor = section.toLowerCase().replaceAll(" ", "-");
+  expect(readFileSync(join(root, "SKILL.md"), "utf8")).toContain(`(${path}#${anchor})`);
+  expect(readFileSync(join(root, path), "utf8").split("\n")).toContain(`## ${section}`);
+});
+
+test("continue-work exposes checkpoint creation and resume in one installed skill", () => {
+  const text = readFileSync(join(sourceRoot(sourceCheckout, "continue-work"), "SKILL.md"), "utf8");
+  const { metadata } = frontmatter(text);
+  expect(metadata.description).toContain("requested checkpoint");
+  expect(text).toContain("## Prepare a checkpoint only on request");
+  expect(text).toContain("## Resume from a checkpoint");
+});
+
 test("published skills carry repairable shared-reference copies across categories", () => {
   const references = sharedReferences(sourceCheckout);
 

@@ -15,5 +15,5 @@ example = "Use review-loop to verify these findings, fix confirmed in-scope defe
 authority = "Adjudicates and fixes only authorized defects within an explicit round budget (default 2 total rounds)."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/review-loop/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill review-loop --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill review-loop --agent universal"
 +++

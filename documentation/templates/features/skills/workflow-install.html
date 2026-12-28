@@ -1,0 +1,3 @@
+{% set command = workflow.cmd | replace(from="{pkg_spec}", to=collection.pkg_spec) %}
+<p>{{ workflow.note }}</p>
+{{ <terminal.well label={workflow.label} cmd={command} sigil={workflow_install_sigil} copy_label={s.copy_label} copy_aria={docs_sec.extra.copy_aria_prefix ~ workflow.label} /> }}

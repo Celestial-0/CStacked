@@ -15,5 +15,5 @@ example = "Use improve-architecture to survey ownership and dependency friction 
 authority = "Survey findings alone do not authorize refactoring; deliver only explicitly selected items."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/improve-architecture/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill improve-architecture --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill improve-architecture --agent universal"
 +++

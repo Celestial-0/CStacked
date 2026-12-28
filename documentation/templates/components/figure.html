@@ -1,0 +1,39 @@
+{% component figure.plate(id, info, dark=false) %}
+{%- set theme = "" -%}
+{%- set prefix = "" -%}
+{%- if dark -%}
+  {%- set theme = " is-dark" -%}
+  {%- set prefix = "dark-" -%}
+{%- endif -%}
+<figure class="{{ prefix }}photo-plate" data-hud-base="{{ info.plate_hud }}" data-hud-algo="{{ info.plate_algo }}">
+  <div class="plate-topbar{{ theme }}">
+    <span class="plate-title-tag"><svg class="icon icon-12" aria-hidden="true"><use href="#i-plate-12"/></svg><span>{{ info.plate_tag }}</span></span>
+    <span class="plate-hud{{ theme }}">{{ info.plate_hud }}</span>
+  </div>
+  <div class="{{ prefix }}photo-plate-media">
+    <img class="plate-art-img" src="{{ get_url(path=info.plate_img) }}" alt="{{ info.plate_alt }}" width="{{ info.plate_width }}" height="{{ info.plate_height }}" loading="lazy" decoding="async">
+    <span class="plate-reticle{{ theme }}" aria-hidden="true"></span>
+    <div class="plate-points" role="group" aria-label="{{ info.plate_caption }}" hidden>
+      {% for point in info.plate_points %}
+      <button class="plate-pin is-{{ point.tone }}{% if point.up | default(value=false) %} is-up{% endif %}" type="button"
+        style="--x:{{ point.x }}%;--y:{{ point.y }}%;--stem:{{ point.stem }}%"
+        aria-controls="{{ id }}-notes" aria-label="0{{ loop.index }} · {{ point.label }}">
+        <span>0{{ loop.index }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+  <figcaption>
+    <span class="plate-caption">{{ info.plate_caption }}</span>
+    <div class="plate-notes" id="{{ id }}-notes" aria-live="polite" aria-atomic="true" hidden>
+      {% for point in info.plate_points %}
+      <div class="plate-note is-{{ point.tone }}">
+        <strong><span>0{{ loop.index }}</span>{{ point.label }}</strong>
+        <p>{{ point.text }}</p>
+      </div>
+      {% endfor %}
+    </div>
+    <a href="{{ get_url(path=info.plate_link_path) }}"><span>{{ info.plate_link_label }}</span><svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg></a>
+  </figcaption>
+</figure>
+{% endcomponent figure.plate %}

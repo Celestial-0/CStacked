@@ -77,13 +77,18 @@ export function parseReleaseArgs(argv: string[]): ReleaseCommand {
 }
 
 export function assertRelease(input: unknown) {
-  const { eventName, event: eventValue, manifest, sha, head, tagCommit, onMain, repo, ref, workflowRef } = record(input, "release candidate must be an object");
+  const { eventName, event: eventValue, manifest, sha, head, tagCommit, tagMessage, tagVerified, onMain, repo, ref, workflowRef } = record(input, "release candidate must be an object");
   ensure(eventName === "push", "only the tag push event is supported");
   const event = tagPushEvent(eventValue);
   assertPackageManifest(manifest);
   ensure(repo === publisherRepository && isMapping(event.repository) && event.repository.full_name === publisherRepository && event.repository.private === false,
     `release requires the public ${publisherRepository} repository`);
   ensure(typeof sha === "string" && commit.test(sha) && head === sha && tagCommit === sha, "release SHA, checkout, and live tag must identify the same commit");
+  ensure(tagVerified === true, "release tag must have a GitHub-verified signature");
+  ensure(typeof tagMessage === "string", "release requires a signed annotated tag");
+  const tagLines = new Set(tagMessage.split(/\r?\n/).map((line) => line.trim()));
+  ensure(tagLines.has("CSTACKED-PRIVATE-TRIALS: PASS") && tagLines.has("CSTACKED-BLIND-GRADING: PASS"),
+    "signed release tag must attest that private matched-runtime trials and blind grading passed");
   ensure(onMain === true, "release commit must be approved through protected main");
   ensure(event.ref === `refs/tags/v${manifest.version}`, "pushed tag must exactly match the stable package version");
   ensure(ref === event.ref, "workflow ref must be the stable release tag");
@@ -106,17 +111,20 @@ async function validate() {
   assertPackageManifest(manifest);
   const tag = `v${manifest.version}`;
   ensure(event.ref === `refs/tags/${tag}` && process.env.GITHUB_REF === event.ref, "release tag/version mismatch");
-  let object = record((await github(`git/ref/tags/${encodeURIComponent(tag)}`)).object, "tag must resolve to a commit");
-  for (let depth = 0; object.type === "tag" && depth < 5; depth++) {
-    ensure(typeof object.sha === "string" && commit.test(object.sha), "invalid tag object SHA");
-    object = record((await github(`git/tags/${object.sha}`)).object, "tag must resolve to a commit");
-  }
+  const reference = record((await github(`git/ref/tags/${encodeURIComponent(tag)}`)).object, "tag must resolve to an annotated tag");
+  ensure(reference.type === "tag" && typeof reference.sha === "string" && commit.test(reference.sha),
+    "release requires a signed annotated tag with private-gate attestations");
+  const tagObject = await github(`git/tags/${reference.sha}`);
+  const verification = record(tagObject.verification, "release tag signature verification is required");
+  const tagMessage = tagObject.message;
+  const object = record(tagObject.object, "annotated tag must resolve directly to a commit");
   ensure(object.type === "commit" && typeof object.sha === "string" && commit.test(object.sha), "tag must resolve to a commit");
   const sha = process.env.GITHUB_SHA;
   ensure(typeof sha === "string" && commit.test(sha), "invalid event commit SHA");
   run("git", ["fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"], sourceRoot);
   const ancestry = runWithResult("git", ["merge-base", "--is-ancestor", sha, "refs/remotes/origin/main"], sourceRoot);
   assertRelease({ eventName: process.env.GITHUB_EVENT_NAME, event, manifest, sha, tagCommit: object.sha,
+    tagMessage, tagVerified: verification.verified === true,
     head: run("git", ["rev-parse", "HEAD"], sourceRoot).trim(), onMain: ancestry.status === 0,
     repo: process.env.GITHUB_REPOSITORY, ref: process.env.GITHUB_REF, workflowRef: process.env.GITHUB_WORKFLOW_REF });
   // The package must already exist; never bootstrap it or reuse a version here.
@@ -124,7 +132,7 @@ async function validate() {
   ensure((await fetch(packageURL)).status === 200, "npm package must already exist before direct OIDC publishing");
   ensure((await fetch(`${packageURL}/${manifest.version}`)).status === 404, "release version exists or registry availability is uncertain");
   console.log(`PASS stable release identity: ${manifest.version} at ${sha}.`);
-  console.log("EXTERNAL GATE: maintainer-reviewed private matched-runtime trials and blind grading must have passed before tag creation; CI cannot verify them.");
+  console.log("PASS private matched-runtime trials and blind grading: the GitHub-verified tag contains both maintainer attestations; evidence stays private.");
 }
 
 function artifactDirectory(location: string, create = false) {

@@ -1,8 +1,8 @@
-import { $, $$, escapeHTML, iconSVG, readJSON, resetCopyState } from './dom.js';
+import { $, $$, escapeHTML, iconSVG, readJSON, syncCopyValue } from './dom.js';
 import {
-  filterSkills,
+  buildExplorerUrl,
   hydrateSkillsFiltersFromSearch,
-  resolveSelectedSkillId,
+  reconcileExplorerState,
 } from '../core/catalog-query.js';
 
 export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
@@ -11,8 +11,8 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
 
   const ui = data.ui;
   const skills = catalog.skills || [];
-  const byId = new Map(skills.map((s) => [s.id, s]));
   const toneClass = (skill) => (skill.tone && skill.tone !== 'default' ? ` is-${skill.tone}` : '');
+  const guideGroups = $$('[data-skill-guides]');
 
   const state = {
     query: '',
@@ -21,11 +21,31 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
     selectedId: data.initialSkillId || (skills[0] && skills[0].id) || '',
   };
 
+  function syncUrl(selectedSkill) {
+    if (!window.history || typeof window.history.replaceState !== 'function') return;
+    const nextUrl = buildExplorerUrl({
+      currentHref: window.location.href,
+      origin: window.location.origin,
+      selectedSkill,
+      filters: state,
+      baseSkillsUrl: (catalog.urls && catalog.urls.skills) || '',
+    });
+    if (!nextUrl) return;
+    try {
+      const currentRel = `${window.location.pathname}${window.location.search}${window.location.hash || ''}`;
+      if (nextUrl !== currentRel) {
+        window.history.replaceState(null, '', nextUrl);
+      }
+    } catch {
+      // If the browser rejects the URL change, keep the current selection.
+    }
+  }
+
   function closeMobileInspector(restoreFocus = true) {
     const plate = $('#explorer-plate');
     if (!plate || !plate.classList.contains('is-inspecting')) return;
     plate.classList.remove('is-inspecting');
-    if (restoreFocus) {
+    if (restoreFocus && state.selectedId) {
       const listEl = $('#explorer-list');
       const selectedRow = listEl
         ? $$('.skill-row', listEl).find((row) => row.dataset.skill === state.selectedId)
@@ -34,9 +54,72 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
     }
   }
 
+  function setActionLinkState(linkEl, href) {
+    if (!linkEl) return;
+    if (href) {
+      linkEl.setAttribute('href', href);
+      linkEl.removeAttribute('aria-disabled');
+      linkEl.removeAttribute('tabindex');
+    } else {
+      linkEl.removeAttribute('href');
+      linkEl.setAttribute('aria-disabled', 'true');
+      linkEl.setAttribute('tabindex', '-1');
+    }
+  }
+
+  function clearInspector() {
+    state.selectedId = '';
+    const inspector = $('#skill-inspector');
+    if (inspector) {
+      inspector.hidden = true;
+      inspector.dataset.empty = 'true';
+    }
+    const glyphEl = $('#ins-phase-glyph');
+    if (glyphEl) {
+      glyphEl.className = 'phase-glyph';
+      glyphEl.innerHTML = '';
+    }
+    const clearTextIds = [
+      '#ins-skill-title',
+      '#ins-phase-badge',
+      '#ins-source-badge',
+      '#ins-skill-summary',
+      '#ins-when',
+      '#ins-output',
+      '#ins-example',
+      '#ins-install-cmd',
+      '#ins-authority-text',
+    ];
+    clearTextIds.forEach((sel) => {
+      const el = $(sel);
+      if (el) el.textContent = '';
+    });
+    syncCopyValue($('#ins-copy-prompt'), '');
+    syncCopyValue($('#ins-copy-install'), '');
+    $$('[data-workflow-install]').forEach((block) => {
+      block.hidden = true;
+    });
+    setActionLinkState($('#ins-send-to-cli'), '');
+    setActionLinkState($('#ins-doc-link'), '');
+    setActionLinkState($('#ins-source-link'), '');
+    closeMobileInspector(false);
+  }
+
   function renderInspector(skill) {
-    if (!skill) return;
+    guideGroups.forEach((group) => {
+      group.hidden = !skill || !group.dataset.skillGuides.split(' ').includes(skill.id);
+    });
+    if (!skill) {
+      clearInspector();
+      return;
+    }
     state.selectedId = skill.id;
+
+    const inspector = $('#skill-inspector');
+    if (inspector) {
+      inspector.hidden = false;
+      delete inspector.dataset.empty;
+    }
 
     const glyphEl = $('#ins-phase-glyph');
     if (glyphEl) {
@@ -51,14 +134,9 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
     const insWhen = $('#ins-when');
     const insOut = $('#ins-output');
     const insEx = $('#ins-example');
-    const insCopyPrompt = $('#ins-copy-prompt');
     const insInstall = $('#ins-install-cmd');
-    const insCopyInstall = $('#ins-copy-install');
     const insAuthText = $('#ins-authority-text');
     const insAuthIcon = $('#ins-authority-icon');
-    const insCli = $('#ins-send-to-cli');
-    const insDoc = $('#ins-doc-link');
-    const insSourceLink = $('#ins-source-link');
 
     const installCmd = `${ui.installPrefix}${skill.id}${ui.installSuffix}`;
     const docUrl = `${catalog.urls.docsSkillsBase}${skill.id}/`;
@@ -70,15 +148,12 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
     if (insWhen) insWhen.textContent = skill.when;
     if (insOut) insOut.textContent = skill.output;
     if (insEx) insEx.textContent = skill.example;
-    if (insCopyPrompt) {
-      insCopyPrompt.dataset.copy = skill.example;
-      resetCopyState(insCopyPrompt);
-    }
+    syncCopyValue($('#ins-copy-prompt'), skill.example);
     if (insInstall) insInstall.textContent = installCmd;
-    if (insCopyInstall) {
-      insCopyInstall.dataset.copy = installCmd;
-      resetCopyState(insCopyInstall);
-    }
+    syncCopyValue($('#ins-copy-install'), installCmd);
+    $$('[data-workflow-install]').forEach((block) => {
+      block.hidden = block.dataset.workflowInstall !== skill.id;
+    });
     if (insAuthText) insAuthText.textContent = skill.authority;
 
     const isHardGate = skill.gateTier === 'hard-gate';
@@ -87,84 +162,81 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
       if (use) use.setAttribute('href', isHardGate ? '#i-lock' : '#i-shield');
     }
 
-    if (insCli) insCli.href = `${catalog.urls.cli}?skill=${encodeURIComponent(skill.id)}`;
-    if (insDoc) insDoc.href = docUrl;
-    if (insSourceLink) insSourceLink.href = skill.sourceUrl;
+    setActionLinkState($('#ins-send-to-cli'), `${catalog.urls.cli}?skill=${encodeURIComponent(skill.id)}`);
+    setActionLinkState($('#ins-doc-link'), docUrl);
+    setActionLinkState($('#ins-source-link'), skill.sourceUrl || '');
 
     $$('.skill-row', $('#explorer-list')).forEach((r) => {
       r.setAttribute('aria-pressed', String(r.dataset.skill === skill.id));
     });
-    const inspector = $('#skill-inspector');
     if (inspector) inspector.scrollTop = 0;
   }
 
   function renderSkillList() {
-    const filtered = filterSkills(skills, state);
+    const reconciled = reconcileExplorerState(skills, state);
+    const { filtered, selectedSkill, hasActiveFilters } = reconciled;
+    state.selectedId = reconciled.selectedId;
 
-    const unit = filtered.length === 1 ? ui.countSingular : ui.countPlural;
+    const unit = skills.length === 1 ? ui.countSingular : ui.countPlural;
     const countEl = $('#explorer-count');
     if (countEl) countEl.textContent = `${filtered.length}${ui.countOf}${skills.length}${unit}`;
     const clearBtn = $('#explorer-clear');
-    if (clearBtn) clearBtn.disabled = !(state.query || state.purpose !== 'All' || state.source !== 'all');
+    if (clearBtn) clearBtn.disabled = !hasActiveFilters;
 
     const listEl = $('#explorer-list');
     const emptyEl = $('#explorer-empty');
+    $('#explorer-plate')?.classList.toggle('is-empty', !filtered.length);
     if (!filtered.length) {
-      listEl.replaceChildren();
+      if (listEl) listEl.replaceChildren();
       if (emptyEl) emptyEl.hidden = false;
+      renderInspector(null);
+      syncUrl(null);
       return;
     }
 
     if (emptyEl) emptyEl.hidden = true;
-    state.selectedId = resolveSelectedSkillId(filtered, state.selectedId);
 
-    listEl.replaceChildren(
-      ...filtered.map((s) => {
-        const row = document.createElement('button');
-        row.type = 'button';
-        row.className = 'skill-row';
-        row.dataset.skill = s.id;
-        row.dataset.purpose = s.category;
-        row.dataset.source = s.sourceGroup;
-        row.setAttribute('aria-pressed', String(s.id === state.selectedId));
-        row.setAttribute('aria-controls', 'skill-inspector');
-        const glyphTone = toneClass(s);
-        row.innerHTML = `
-          <span class="skill-row-id">
-            <span class="phase-glyph is-sm${glyphTone}" aria-hidden="true">${iconSVG(s.icon || 'cube', 'icon')}</span>
-            <span>${escapeHTML(s.id)}</span>
-          </span>
-          <span class="skill-row-summary">${escapeHTML(s.summary)}</span>
-          <span class="skill-row-purpose">${escapeHTML(s.category)}</span>
-        `;
-        row.addEventListener('click', () => {
-          renderInspector(s);
-          if (s.url && window.history && window.history.replaceState) {
-            try {
-              const targetUrl = new URL(s.url, window.location.origin);
-              if (targetUrl.origin === window.location.origin) {
-                window.history.replaceState(null, '', targetUrl.pathname + window.location.search);
-              }
-            } catch {
-              // ignore invalid URL
+    if (listEl) {
+      listEl.replaceChildren(
+        ...filtered.map((s) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'skill-row';
+          row.dataset.skill = s.id;
+          row.dataset.purpose = s.category;
+          row.dataset.source = s.sourceGroup;
+          row.setAttribute('aria-pressed', String(s.id === state.selectedId));
+          row.setAttribute('aria-controls', 'skill-inspector');
+          const glyphTone = toneClass(s);
+          row.innerHTML = `
+            <span class="skill-row-id">
+              <span class="phase-glyph is-sm${glyphTone}" aria-hidden="true">${iconSVG(s.icon || 'cube', 'icon')}</span>
+              <span>${escapeHTML(s.id)}</span>
+            </span>
+            <span class="skill-row-summary">${escapeHTML(s.summary)}</span>
+            <span class="skill-row-purpose">${escapeHTML(s.category)}</span>
+          `;
+          row.addEventListener('click', () => {
+            renderInspector(s);
+            syncUrl(s);
+            if (window.matchMedia('(max-width: 960px)').matches) {
+              const plate = $('#explorer-plate');
+              if (plate) plate.classList.add('is-inspecting');
+              const ins = $('#skill-inspector');
+              if (ins) ins.focus({ preventScroll: true });
             }
-          }
-          if (window.matchMedia('(max-width: 960px)').matches) {
-            const plate = $('#explorer-plate');
-            if (plate) plate.classList.add('is-inspecting');
-            const ins = $('#skill-inspector');
-            if (ins) ins.focus({ preventScroll: true });
-          }
-        });
-        return row;
-      })
-    );
+          });
+          return row;
+        })
+      );
+    }
 
-    const activeSkill = byId.get(state.selectedId);
-    if (activeSkill) renderInspector(activeSkill);
+    renderInspector(selectedSkill);
+    syncUrl(selectedSkill);
   }
 
   function resetFilters(focusSearch = false) {
+    closeMobileInspector(false);
     state.query = '';
     state.purpose = 'All';
     state.source = 'all';
@@ -182,6 +254,7 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
   const searchInput = $('#explorer-search');
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
+      closeMobileInspector(false);
       state.query = e.target.value;
       renderSkillList();
     });
@@ -190,6 +263,7 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
   const sourceSelect = $('#explorer-source-filter');
   if (sourceSelect) {
     sourceSelect.addEventListener('change', (e) => {
+      closeMobileInspector(false);
       state.source = e.target.value;
       renderSkillList();
     });
@@ -197,6 +271,7 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
 
   $$('.filter-pill[data-purpose]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      closeMobileInspector(false);
       state.purpose = btn.dataset.purpose;
       $$('.filter-pill[data-purpose]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
       renderSkillList();
@@ -214,7 +289,7 @@ export function initSkills(catalog, { isPaletteOpen = () => false } = {}) {
     if (e.key !== 'Escape') return;
     if (isPaletteOpen()) return;
     const plate = $('#explorer-plate');
-    if (plate && plate.classList.contains('is-inspecting')) {
+    if (plate && plate.classList.contains('is-inspecting') && window.matchMedia('(max-width: 960px)').matches) {
       e.preventDefault();
       closeMobileInspector(true);
     }

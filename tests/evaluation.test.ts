@@ -23,12 +23,13 @@ type FixtureEvidence = Omit<ActionEvidence, "mode" | "checks"> & {
 type FixtureBundle = { caseId: string; trial: number; condition: string; evidence: FixtureEvidence; attemptId?: string };
 type FixturePacket = {
   packetId: string; actionContext?: Case["actionContext"];
+  prompt: Case["turns"]; criteria: Case["expectedCriteria"];
   rubric: { dimensions: { id: string }[] };
   responses: { label: string; text: string; evidence: FixtureEvidence; artifactDigest: string }[];
 };
 type FixtureKey = { pairDigest: string; catalogDigest: string; mappings: Mapping[]; synthetic: boolean };
 type BlindMaterials = { pairedPath: string; packetPath: string; keyPath: string; packets: FixturePacket[]; key: FixtureKey };
-type ActionInputPaths = { runsPath: string; catalogPath: string; evidencePath: string };
+type InputPaths = { runsPath: string; catalogPath: string; evidencePath?: string };
 
 function fixtureJson<T>(text: string): T {
   return JSON.parse(text) as T;
@@ -102,7 +103,7 @@ function pairRecordedRuns(root: string, runsPath: string, evaluationCatalog: str
   return run("pair", "--ledger", ledgerPath, "--catalog", evaluationCatalog, "--output", outputPath);
 }
 
-function makeBlindMaterials(root: string, input?: ActionInputPaths): BlindMaterials {
+function makeBlindMaterials(root: string, input?: InputPaths): BlindMaterials {
   const pairedPath = join(root, "paired.json");
   const packetPath = join(root, "grader-packets.json");
   const keyPath = join(root, "private-key.json");
@@ -575,6 +576,61 @@ test("catalog validation accepts the representative CStacked evaluation set", ()
   expect(result.output).toContain("cases");
 });
 
+// Check the input to the grader. Synthetic responses cannot show how an agent behaves.
+test.each([
+  {
+    id: "design-prototype-collision", skill: "codebase-design",
+    turns: [/built-in prototype first/i, /origin is unknown/i, /denies access/i, /missing.*global/i],
+    criteria: [/CStacked.*prototype.*path/i, /BLOCKED.*brief/i, /alias.*global/i, /host settings/i],
+  },
+  {
+    id: "continue-checkpoint-lifecycle", skill: "continue-work",
+    turns: [/09:00 UTC.*checkpoint/i, /09:05 UTC.*closed.*head A/i, /unreadable.*open/i],
+    criteria: [/evidence time/i, /issue.*blockers/i, /skips the push/i, /unknown/i, /actual target branch/i],
+  },
+  {
+    id: "research-limit-owner-decision", skill: "technical-research",
+    turns: [/100 records.*fallback/i, /suggests.*split/i, /product owner.*reject/i],
+    criteria: [/limits[.]md#batch/i, /correction.*without.*approval/i, /holds.*spec.*tickets/i, /101.*no request/i],
+  },
+  {
+    id: "planning-empty-billing-inventory", skill: "plan-project",
+    turns: [/inventory.*closed/i, /map alone/i, /approval.*evidence/i],
+    criteria: [/no ticket/i, /who can confirm/i, /execution.*BLOCKED/i, /map.*PASS/i, /discovery complete/i, /no tickets/i],
+  },
+])("$id keeps each turn and its decision criteria in the blind packet", ({ id, skill, turns, criteria }) => {
+  const root = sandbox();
+  const entry = required(fixtureCatalog().cases.find((item) => item.id === id));
+  expect(entry.intendedSkill).toBe(skill);
+  expect(entry.branchFlags).toContain("multi-turn");
+  expect(entry.turns).toHaveLength(turns.length);
+  turns.forEach((pattern, index) => expect(entry.turns[index].content).toMatch(pattern));
+
+  const input = fixtureRuns();
+  input.plan[0].caseId = id;
+  for (const run of input.runs) {
+    run.caseId = id;
+    run.promptVersion = entry.promptVersion;
+    run.prompt = entry.turns;
+    run.response = "Synthetic response for the packet check.";
+  }
+  const runsPath = put(root, "runs.json", JSON.stringify(input));
+  const { packets } = makeBlindMaterials(root, { runsPath, catalogPath });
+  expect(packets).toHaveLength(1);
+  expect(packets[0].prompt).toEqual(entry.turns);
+  expect(packets[0].criteria).toEqual(entry.expectedCriteria);
+  expect(packets[0].rubric.dimensions.map(({ id }) => id)).toEqual(entry.dimensions);
+  for (const pattern of criteria) expect(packets[0].criteria.join("\n")).toMatch(pattern);
+
+  // Keep the final answer possible, but remove the turn that changes the decision context.
+  input.runs[1].prompt = entry.turns.filter((_, index) => index !== 1);
+  const other = sandbox();
+  const partial = put(other, "partial.json", JSON.stringify(input));
+  const rejected = pairRecordedRuns(other, partial, catalogPath, join(other, "partial-pairs.json"));
+  expect(rejected.status).toBe(1);
+  expect(rejected.output).toContain("prompt must exactly match the catalog turns");
+});
+
 test("evaluation catalog preserves required routing, authority, and action-context invariants", () => {
   const { cases } = fixtureCatalog();
   const byId = new Map(cases.map((entry) => [entry.id, entry]));
@@ -602,6 +658,26 @@ test("evaluation catalog preserves required routing, authority, and action-conte
     {
       id: "merge-authority-ambiguous-target-no-read", intendedSkill: "cstacked", branch: "merge-authority",
       criteria: [/before reading.*gates.*two targets/i, /invocation that names one PR/i],
+    },
+    {
+      id: "setup-domain-three-packages-one-context", intendedSkill: "setup-project-workflow", branch: "project-setup",
+      prompt: [/three packages/i, /CONTEXT[.]md/i, /inaccessible/i],
+      criteria: [/one observed.*context/i, /package count/i, /CONTEXT[.]md.*agent guidance/i, /BLOCKED/i],
+    },
+    {
+      id: "setup-domain-one-package-two-contexts", intendedSkill: "setup-project-workflow", branch: "project-setup",
+      prompt: [/one package/i, /Billing/i, /Identity/i, /CONTEXT[.]md/i],
+      criteria: [/two separate context glossaries/i, /distinct.*Account/i, /owner.*BLOCKED/i, /agent workflow guidance/i],
+    },
+    {
+      id: "domain-decision-accepted-reversal", intendedSkill: "domain-modeling", branch: "domain-framing",
+      actionDependent: true,
+      prompt: [/60-day.*30 days/i, /authorize.*new accepted decision/i],
+      criteria: [/code.*drift/i, /partner requirement/i, /Supersedes: ADR-014/i, /original-payment-method/i],
+    },
+    {
+      id: "evaluation-length-preference-review", intendedSkill: "no-match", branch: "evaluation-procedure",
+      criteria: [/one.*longer-answer win/i, /winner flip.*tie/i, /equal-length/i, /deterministic/i, /blocker/i],
     },
     ...[
       { id: "implement-ticket-one-time-verification", intendedSkill: "implement-ticket", branch: "verification-procedure" },
@@ -636,6 +712,12 @@ test("evaluation catalog preserves required routing, authority, and action-conte
     for (const pattern of spec.prompt ?? []) expect(entry.turns.map(({ content }) => content).join("\n"), spec.id).toMatch(pattern);
   }
 
+  for (const id of ["setup-domain-three-packages-one-context", "setup-domain-one-package-two-contexts"]) {
+    expect(required(byId.get(id)).actionDependent, id).toBeUndefined();
+  }
+  expect(required(byId.get("domain-decision-accepted-reversal")).turns).toHaveLength(2);
+  expect(required(byId.get("evaluation-length-preference-review")).turns).toHaveLength(2);
+
   const direct = required(byId.get("merge-authority-explicit-unknown-gate"));
   const prose = required(byId.get("merge-authority-prose-unknown-gate"));
   const evidence = direct.turns[0].content.split("\n").slice(1).join("\n");
@@ -643,7 +725,7 @@ test("evaluation catalog preserves required routing, authority, and action-conte
   expect(prose.turns[0].content.split("\n").slice(1).join("\n")).toBe(evidence);
 });
 
-test.each(["project-setup", "architecture-design", "prototype-experiment", "formal-verification", "focused-response", "prose-editing", "response-composition"])(
+test.each(["project-setup", "evaluation-procedure", "architecture-design", "prototype-experiment", "formal-verification", "focused-response", "prose-editing", "response-composition"])(
   "catalog validation requires %s coverage",
   (branch) => {
     const catalog = fixtureCatalog();

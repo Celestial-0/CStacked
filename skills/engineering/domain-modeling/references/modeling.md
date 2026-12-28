@@ -77,6 +77,20 @@ the narrowest distinction with its observable compatibility effects. Inspect
 accepted decisions before reopening one; preserve history and surface conflict.
 Do not turn a glossary edit into a broad code, schema, or public API migration.
 
+## Record an accepted reversal
+
+- If code conflicts with an accepted decision, record the conflict as evidence of drift.
+  Examine the relevant code, tests, and scope of the decision. Show the user the conflict.
+  Until the owner approves a change, keep the accepted decision in force.
+- For inspection-only work, identify the evidence necessary to resolve the conflict.
+  Code alone does not authorize a new or revised ADR.
+- If the owner accepts a consequential reversal and authorizes a record, follow
+  the project's rules for records and supersession. Record the earlier choice,
+  the new choice, and the reason for the change.
+- Keep the earlier record and every clause that remains in force. Identify
+  which clauses the new decision replaces and which clauses it keeps.
+  One changed clause alone does not make the entire record obsolete.
+
 ## Save and hand off
 
 - Extend the established glossary entry or mapped context document for settled

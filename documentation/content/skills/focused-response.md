@@ -15,5 +15,5 @@ example = "Use focused-response for this answer: explain the result first, then 
 authority = "Opt-in only when requested; installation enables nothing and scope follows the current request."
 limit_badge = "Opt-in only"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/focused-response/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill focused-response --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill focused-response --agent universal"
 +++

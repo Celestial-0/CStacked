@@ -33,67 +33,79 @@ conventions map fields. Its filenames are search examples, not required layout.
    scope. Follow their pointers to workflow documentation. Include applicable
    parent instructions within the host's instruction hierarchy. Derive
    conventions from the target project, not from the CStacked source repository.
-3. Inspect all five areas: issue tracker; glossary or GLOSSARY-MAP; decision
-   records or ADRs; verification commands; and steering files. Follow established
-   maps and links. Search plausible alternate names before reporting absence.
-   Inspect real records and command definitions where available. Record the
-    searched scope when evidence is missing. An inaccessible external tracker is
-    BLOCKED, not absent; a missing glossary map does not prove no glossary exists.
-    Treat a documented deferred glossary or ADR policy as OBSERVED. Record its
-    source and creation trigger. Preserve that trigger. Missing deferred records
-    alone require no gap, warning, recommendation, or ISSUES verdict.
-4. Build the conventions map before proposing changes. For each area, give its
-   evidence state, file or service pointer, local vocabulary, applicable scope,
-   and remaining uncertainty. Separate an observed rule from an inferred pattern.
-   For commands, include their working directory, purpose, prerequisites, and
-   definition source. Label results VERIFIED only when the command ran on the
-   current revision; otherwise label it UNRUN with the reason. Discovery does not
-   require executing every command.
+3. Examine the issue tracker, glossary or GLOSSARY-MAP, decision records or ADRs,
+   verification commands, and steering files. Follow the project's maps and links.
+   Where available, read actual records and command definitions. Before you
+   identify a source as missing, search for other likely names.
+
+   - If evidence is missing, record the scope of your search.
+   - If you cannot access the tracker, use BLOCKED for the tracker.
+   - If a documented policy defers glossary or ADR creation, record the policy as
+     OBSERVED. Record the source and the exact trigger for creation. Until the
+     trigger applies, missing deferred records alone do not justify a warning,
+     recommendation, or ISSUES verdict.
+
+4. Before you propose changes, build the conventions map. For each area, give the
+   evidence state, file or service pointer, local vocabulary, scope, and remaining
+   uncertainty. Show observed rules and inferred patterns separately.
+
+   For each command, give the working directory, purpose, prerequisites, and
+   definition source. If the command ran on the current revision, record the
+   result as VERIFIED. Otherwise, use UNRUN. Give the reason for each
+   UNRUN command. For discovery alone, command execution is optional.
 5. Reuse the project's tracker, status names, term structure, decision-record
    format, architecture, and toolchain. If rules conflict, record both sources
    and the applicable instruction precedence. Ask for a decision only when the
    unresolved conflict blocks the intended work. Do not import CStacked's own
    repository paths, labels, architecture, or tools into another project.
-6. Recommend the smallest addition for a demonstrated gap. State why it is
-   needed, how it fits the observed conventions, and what remains undecided.
-   For a project with no conventions, propose a minimal project-local choice and
-   label it proposed. Distinguish "not found in the searched scope" from "not
-   used by this project". Make convention changes only when the request covers
-   them; discovery alone produces a report. Preserve existing work and never
-   claim a proposed convention is established. When edits are authorized, follow
-   the [setup edit checks](references/inspection.md#authorized-setup-edits) before
-   handoff.
-7. Check the full request, including authorized setup edits and saved-state checks.
-   When a standalone discovery or setup request is satisfied, deliver its result.
-   Finish that request. Resume a specific original task only when one exists.
-   Return the map to its named caller once, when the caller's input is ready.
-   For an original task without a caller, name `frame-problem` for an unresolved goal, or
-   `cstacked` to route that task. Check availability before handoff. Use a
-   host loader or a verified direct `SKILL.md` path. If neither exists, name the
-   missing skill and retain the map. An incomplete setup request keeps its failure
-   and next action; routing alone cannot complete it.
+6. For a gap that the evidence shows, recommend the smallest necessary addition.
+   Give the reason for the addition and show how it fits the existing conventions.
+   Identify any open decisions. A limited search cannot prove that the project has no such convention.
+
+   If the project has no conventions, suggest a minimal local convention.
+   Identify the new convention as a proposal. Show established conventions separately.
+
+   For discovery alone, give the findings without edits. Change conventions
+   only within the scope of the request. Keep existing work intact. For authorized
+   edits, complete the [setup edit checks](references/inspection.md#authorized-setup-edits)
+   before handoff.
+7. Compare the results with the full request, including authorized setup edits and checks of the saved files.
+   If setup remains incomplete, give the reason and one next action separately
+   from discovery. For standalone discovery or setup, give the requested result. Then stop.
+
+   If an original task remains, select the applicable route.
+
+   - When the map is ready for a named caller, return the map to that caller exactly once.
+   - If the task has no caller and the goal remains unresolved, use `frame-problem`.
+   - If the task has no caller and the goal is clear, use `cstacked` to route the task.
 
 ## Completion and failure
 
-Discovery is complete when all five areas have evidence states and pointers or
-search limits, recommendations follow that evidence, and any next skill and
-handoff artifact are named. Report PASS for a complete map without blocking
-gaps. Report ISSUES when the map is usable but contains nonblocking gaps,
-conflicts, or unverified commands. Report BLOCKED when missing access, target
-identity, or a required decision prevents discovery or the intended next phase.
-Separate discovery status from the next phase's status. A missing optional
-convention can be reported accurately without blocking all work.
-An established deferral policy satisfies the corresponding convention area.
-Other evidence gaps can still affect discovery status.
+Before you mark discovery complete, examine all five areas in the map.
+For each area, give the evidence state and either a source pointer or the search limits.
+Make sure that the evidence supports each recommendation.
+Only for a pending task, identify the next skill and the handoff artifact.
+Give the discovery status separately from the status of the next phase.
 
-For authorized setup edits, also require a usable saved result through the normal
-discovery entrypoint and an unchanged rerun with no diff or extra files. Report
-setup status separately from discovery status. Keep requested setup incomplete
-when a requested change is unapplied or its saved result cannot be verified.
+For each requested phase, apply the first condition that matches.
+
+1. If missing access, an unknown target, or a pending decision prevents that phase, use BLOCKED.
+2. For a usable map with nonblocking gaps, conflicts, or unverified commands, use ISSUES.
+3. Otherwise, for a complete map, use PASS.
+
+A missing optional convention need not block all work. An established deferral
+policy satisfies the corresponding convention area. Other evidence gaps can
+still affect discovery status.
+
+For authorized setup edits, use the normal discovery entrypoint to find the saved result.
+Make sure that the result is usable. Apply the same setup rules again with the same configuration.
+The rerun must produce no diff or extra files.
+
+Give the setup status separately from the discovery status. If a requested change is missing, keep setup incomplete.
+If you cannot show that the saved result is correct, keep setup incomplete.
 Successful readback and an unchanged rerun can complete standalone setup.
-A later workflow is required only for an existing original task.
 
-For each failure, name the attempted source or command, the observed error or
-access limit, the affected conclusion, and one next action. Keep unavailable
-service content and unrun command outcomes unknown. Redact secrets in the map;
-retain only the evidence pointers needed for the next phase.
+For each failure, identify the source or command and the error or access limit you found.
+Identify the affected conclusion. Give one next action.
+Keep unavailable service content and the results of unrun commands unknown.
+Remove secrets from the map. Keep only the evidence pointers necessary for the next phase.

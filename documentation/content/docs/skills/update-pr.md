@@ -1,6 +1,6 @@
 +++
 title = "update-pr"
-description = "Reassess an existing PR before applying a bounded update."
+description = "Compare PR descriptions or reassess a branch before an update."
 weight = 27
 template = "features/docs/skill-doc.html"
 

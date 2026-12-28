@@ -15,5 +15,5 @@ example = "Use diagnose to investigate this intermittent import failure and repo
 authority = "Diagnosis-only requests leave code untouched; authorized fixes must re-check the original signal."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/diagnose/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill diagnose --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill diagnose --agent universal"
 +++

@@ -10,113 +10,134 @@ description: >-
 
 ## Contract
 
-- Trigger: the user asks for a PR description, asks to open or create a PR, or
-  requests delivery of a new branch as a pull request.
-- Inputs: the original problem or issue, accepted specification when available,
-  base and head identity, current revision and diff, tests and other evidence,
-  target-platform formatting and attribution rules, and the requested delivery
-  status.
-- Output: a concise PR title and body, or the created PR identity when creation
-  was explicitly requested and an approved target capability is available. The
-  body states the problem, resulting behavior, evidence, merge danger, base/head,
-  issue or spec, checks, limitations, and rollback or migration danger when
-  relevant.
-- Completion: the body leads with the problem and resulting behavior; every
-  claim is supported or labeled unverified; the requested draft or created state
-  is explicit. A description-only request can complete with PASS without a PR
-  identity, service access, or a service call. Require a verified PR identity
-  only for an existing PR or after creation, with current target state verified.
-- Failure: use BLOCKED when the goal or current change is missing. Missing target
-  access or an approved capability blocks requested creation only; return the
-  complete title and body and identify the blocked step. Use ISSUES for a usable
-  draft with unrun checks or unresolved evidence about the change. Creation that
-  was not requested is not a failure. Use ISSUES when an issued creation has an
-  unverified result. Keep that result separate from body completion.
+- Trigger: The user requests a PR description, a new PR, or delivery of a new branch through a PR.
+- Inputs: Use the original problem or issue and any accepted specification.
+  Identify the base and head. Examine the current revision, diff, tests, and other evidence.
+  Read the target platform's rules for formatting and attribution. Identify the requested delivery status.
+- Output: For a draft, give the user a concise PR title and body.
+  After authorized creation through an approved tool, give the verified PR identity.
+  Give the problem, new behavior, evidence, and risks of a merge in the body.
+  Include the base, head, issue or spec, checks, and limitations.
+  Where applicable, include the risks of a rollback or migration.
+- Completion: Start the body with the problem and resulting behavior.
+  Identify each unsupported claim as unverified. Give the status of the requested draft or creation.
+  For a description-only request, you can use PASS without a PR identity, service access, or a service call.
+  For an existing or newly created PR, compare its identity and current target state with the request.
+- Failure: If the goal or current change is missing, use BLOCKED.
+  If checks did not run or evidence about the change remains unresolved, use ISSUES for a usable draft.
+  If the user did not request creation, use `not requested` for creation.
+
+  If you lack target access or an approved capability, use BLOCKED only for the requested creation.
+  Give the user the complete title and body. Identify the blocked step.
+  If you sent a creation request and the result is still unknown, use ISSUES for creation.
+  Give the draft status separately.
 
 Read [Celestial's taste](references/celestials-taste.md).
 
 ## Prepare the change and body
 
-1. Inspect the current workspace and revision. Resolve the actual base and head,
-   record the merge base, and read the complete diff, relevant issue or spec,
-   changed tests, and project conventions.
+1. Examine the current workspace and revision. Identify the actual base and head.
+   Record the merge base.
+   Read the complete diff, relevant issue or spec, changed tests, and project conventions.
+
    Separate the intended committed base-to-head diff from staged, unstaged, and untracked local work.
-   Compare each verification claim and its checked snapshot with the intended committed contents before creation.
-   Matching local and remote head revisions do not include uncommitted inputs.
-   If a required part of the intended change remains local, return the complete title and body.
-   Label its evidence as local to the checked snapshot. Report the missing committed change as the creation blocker.
-   Preserve unrelated dirty work. For a description-only request, use
-   local or supplied existing-PR evidence; service access is not required. State
-   when existing-PR state is unverified without treating it as a draft failure.
-   Before external creation, verify the branch's current PR state. If that check
-   is unavailable before any attempt, return the draft and report creation as BLOCKED.
-   After an issued attempt, use the recovery steps below.
-   If a PR is identified before an attempt, stop treating this as a new PR.
-   Hand off to `prepare-pr`, or `update-pr` for a stale PR.
-2. State the smallest problem in the user's or project's domain language. Follow
-   it immediately with the resulting behavior and the changed surface. Do not
-   lead with an inventory of files, implementation techniques, or agent work.
-3. Add evidence that a reviewer can reproduce: exact checks, relevant before and
-   after observations, revision, environment, and the result. Separate executed
-   checks from planned or unavailable checks.
+   Before creation, compare each verification claim and its checked snapshot with the intended committed contents.
+   Even if the local and remote heads match, neither includes uncommitted changes.
+
+   If a necessary change exists only in the local workspace, give the user the complete title and body.
+   Identify the local snapshot that the evidence covers. Tell the user which missing change prevents PR creation.
+   Keep unrelated local changes intact.
+
+   For a description-only request, use local or supplied evidence about existing PRs.
+   Service access is optional. If the PR state is unknown, include that limit in the draft handoff.
+   An unverified PR state does not make the draft fail.
+
+   Before you send a creation request, find out if the branch already has a PR.
+
+   - If the PR state is unknown before the first attempt, give the user the draft. Use BLOCKED for creation.
+   - If you find an existing PR before an attempt, stop creation. Follow **Handoff** for the existing PR.
+2. Start with the problem in the user's or project's terms.
+   Give the new behavior and the interfaces or workflows that changed.
+   Keep file lists and implementation details out of the opening.
+3. Give the reviewer the exact checks, revision, environment, and results.
+   Include relevant observations from before and after the change.
+   Identify the checks that ran, the planned checks, and any unavailable checks.
+
    Keep valid local draft evidence with its checked snapshot and limits.
    Attribute evidence to the published diff only when the relevant checked contents match its committed contents.
-   Include issue/spec links or paths
-   and the base/head identity.
-4. Describe merge danger. Identify whether the change is a one-way or two-way
-   door, its blast radius, rollback path, migration or compatibility danger, and
-   any data, permission, production, or external-system consequence. Name the
-   requested status, such as draft, ready for review, or created.
-5. Choose the smallest clear representation. Use plain prose for a simple
-   change, a tree for ownership or file shape, and a diff sketch for a local
-   transformation. Use Mermaid only for a graph-shaped flow, sequence,
-   dependency, or state relationship where it is clearer than prose. Keep the
-   representation adjacent to the claim it explains.
-6. Check the target platform's title, body, link, quote, attribution, and secret
-   handling rules. Use local or supplied rules for description-only requests;
-   label unavailable rules unverified. Preserve existing authorship and co-author
+   Include links or paths to the issue or spec. Identify the base and head.
+4. Identify the risks of a merge. Tell the reviewer if the change is reversible.
+   Identify the affected users and systems. Give the rollback procedure or the reason a rollback is impossible.
+   Include any risks to migration, compatibility, data, permissions, production, or external systems.
+   Give the requested status, such as draft, ready for review, or created.
+5. Select the simplest format that shows the change clearly. For a simple change, use plain prose.
+   For ownership or file shape, use a tree. For a local transformation, use a diff sketch.
+   Use Mermaid only if a graph shows a flow, sequence, dependency, or state relationship more clearly than words.
+   Put the tree, diff, or graph next to the applicable claim.
+6. Apply the target platform's title, body, link, quote, attribution, and secret
+   handling rules. For description-only requests, use local or supplied rules.
+   Identify unavailable rules as unverified. Keep existing authorship and co-author
    credit. Do not guess a model, user, email, or platform identity.
-   When squash is expected, carry the original PR link when available.
-   Carry verified contributor identities and co-author trailers.
-   Record the target platform's squash credit requirements. Keep planned credit separate from observed commit credit.
-   Report final merge credit as pending until the merged commit is inspected.
-7. Separate drafting from creation. If creation was not requested, return the
-   complete title and body and state that creation was not requested or performed.
-   Creating a PR requires an explicit user request and the Contract's creation
-   prerequisites. Apply its failure path when a prerequisite is missing. Record
-   the intended repositories, base/head refs, head revision, title, body, and draft state before sending.
-   Record the attempt time and any supported deduplication key. Use the recovery
-   steps after any issued creation, including a timeout or lost receipt.
 
-## Recover an issued creation
+   If you expect a squash merge, include the original PR link if available.
+   Keep verified contributor identities and co-author trailers.
+   Record the target platform's rules for credit after a squash merge.
+   Keep planned credit separate from credit in the commit.
+   Until you examine the merged commit, record final merge credit as pending.
 
-1. Read the target platform for the recorded base and head, including their repositories.
-   Compare the live base/head refs and head revision with the recorded request.
-   Check the matching PR identity, title, body, and draft state against the recorded request.
-   Record the read source and time.
-2. If one matching PR has the requested state, return its verified identity.
-   Treat creation as confirmed even if its receipt was lost. Continue to `prepare-pr` without another creation.
-3. Report mismatched fields or multiple candidates as unresolved evidence.
-   Preserve the requested draft state. Do not change a discovered PR to make it match without authority.
-4. Retry only after confirmed non-creation or a documented platform guarantee that prevents duplicate creation.
-   An empty or unavailable search alone does not establish non-creation after an uncertain request.
+   If you revise an earlier draft, apply the [issue closure check](references/pr-issue-closures.md).
+   Before authorized creation from a revised draft, show the user the draft and the comparison with the original.
+7. Apply the user's instructions for PR creation.
+
+   - If the user did not request creation, give the user the complete title and body.
+     Tell the user that you prepared the requested draft and did not create a PR. Stop after the draft handoff.
+   - Create a PR only if the user explicitly requests it and you meet all prerequisites in **Contract**.
+     If a prerequisite is missing, follow the failure instructions in **Contract**.
+
+   Before you send the request, record the intended repositories, base/head refs, head revision, title, body, and draft state.
+   Record the attempt time and any supported deduplication key.
+   After you send the request, follow **Check the result of a creation request**.
+   This check also applies after a timeout or a lost receipt.
+
+## Check the result of a creation request
+
+1. On the target platform, find PRs with the recorded base and head repositories and branches.
+   Compare the current base and head refs and the head revision with the recorded request.
+   For each match, compare the PR identity, title, body, and draft state with the request.
+   Record the source and time of each observation.
+2. If you find only one candidate and all fields match, give the user the verified PR identity.
+   Even if you lost the receipt, this match confirms creation. Follow **Handoff** without another creation request.
+3. If fields differ or multiple candidates remain, identify each difference or candidate as unresolved.
+   Keep the requested draft state. Without permission, do not change an existing PR to match the request.
+4. Retry only if one of these conditions applies.
+
+   - You have proof that no earlier attempt created a PR.
+   - The platform gives a documented guarantee against duplicate creation.
+
+   An empty or unavailable search alone cannot show that the platform created no PR.
    Keep the same target, title, body, requested draft state, and existing authority.
    Reuse the recorded deduplication key when the guarantee requires it.
-   Use an approved capability that supports that state. A ready-only capability cannot retry a draft request.
-   Recheck the current PR state before retrying. Verify the result through these recovery steps.
-5. Report a confirmed rejection as `BLOCKED` for creation with its evidence.
-   Report an unresolved outcome as `ISSUES`, with the issued attempt and available observations.
-   Give a read-only lookup of the matching PR as the next action.
-   Do not report an uncertain creation as failed, absent, or successful.
+
+   Use an approved tool that supports the requested draft state.
+   For a draft, do not use a tool that can create only PRs ready for review.
+   Before you retry, read the current PR state again. After a retry, start again at step 1.
+5. If the platform rejected the request, use `BLOCKED` for creation. Give the evidence for the rejection.
+   If the result is still unknown, use `ISSUES`. Include the request you sent and the available observations.
+   In that case, recommend a read-only search for the matching PR as the next action.
+   Do not claim success, failure, or absence of a PR without evidence.
 
 ## Handoff
 
-Return the title, body, base/head and revision, issue/spec, exact evidence,
-merge-danger assessment, requested status, creation result if any, limits, and
-one next action. Report draft completion separately from creation being not
-requested, confirmed, rejected, blocked before issuance, or unverified.
-Include local evidence limits and the squash credit record when applicable.
-For delivery after a created or identified PR, hand off to `prepare-pr` with
-the PR identity, latest head, checks, reviews,
-findings, and remaining risk. For a stale existing PR, hand off to `update-pr`.
-Check that the destination is available and do not claim it ran.
+Give the title, body, base, head, revision, and issue or spec.
+Include the exact evidence, risks of a merge, requested status, limits, and one next action.
+When applicable, include the local evidence limits and the squash credit record.
+Give the draft status separately from the creation result.
+For creation, use `not requested`, `confirmed`, `rejected`, `blocked before issuance`, or `unverified`.
+
+Before each handoff, apply the [destination check](references/celestials-taste.md#check-the-destination-skill).
+
+- For a stale PR or a request to rewrite an existing PR description, hand off to `update-pr`.
+- For all other identified PRs and newly created PRs, hand off to `prepare-pr`.
+
+For either handoff, pass the PR identity, latest head, checks, reviews, findings, and remaining risk.
+Do not claim that the destination skill ran.

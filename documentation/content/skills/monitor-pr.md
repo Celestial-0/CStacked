@@ -15,5 +15,5 @@ example = "Use monitor-pr to watch PR #123's required checks using supported mon
 authority = "Events are observed evidence only; monitoring carries zero authority to change code or PR state."
 limit_badge = "Explicit external authority"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/monitor-pr/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill monitor-pr --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill monitor-pr --agent universal"
 +++

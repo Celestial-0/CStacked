@@ -161,7 +161,18 @@ test("split licensing and uniform attribution are reflected in LICENSE.md, NOTIC
     const skillNoticePath = `${skill.sourceRoot}/NOTICE.md`;
     const skillNoticeBytes = readFileSync(join(repoRoot, skillNoticePath));
     expect(skillNoticeBytes.includes(0x0d), `${skillNoticePath} must use LF line endings`).toBe(false);
-    expect(skillNoticeBytes.toString("utf8"), `${skillNoticePath} drifted from canonical notice`).toBe(CANONICAL_SKILL_NOTICE);
+    const skillNoticeText = skillNoticeBytes.toString("utf8");
+    if (existsSync(join(repoRoot, skill.sourceRoot, "scripts"))) {
+      expect(skillNoticeText, `${skillNoticePath} must carry copyright`).toContain(CANONICAL_COPYRIGHT_LINE);
+      expect(skillNoticeText, `${skillNoticePath} must credit author`).toContain(`**${CANONICAL_AUTHOR_NAME}**`);
+      expect(skillNoticeText, `${skillNoticePath} must declare CC BY 4.0 for docs`).toContain("CC BY 4.0");
+      expect(skillNoticeText, `${skillNoticePath} must declare MIT for shipped scripts`).toContain("MIT");
+      for (const stalePattern of STALE_ATTRIBUTION_PATTERNS) {
+        expect(skillNoticeText, `${skillNoticePath} matched stale attribution pattern ${stalePattern}`).not.toMatch(stalePattern);
+      }
+    } else {
+      expect(skillNoticeText, `${skillNoticePath} drifted from canonical notice`).toBe(CANONICAL_SKILL_NOTICE);
+    }
   }
 
   const adaptersReadme = readRepoFile("adapters/README.md");

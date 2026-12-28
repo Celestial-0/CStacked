@@ -91,6 +91,14 @@ a:hover {
   outline-color: var(--accent-on-dark);
 }
 
+@media (forced-colors: active) {
+  /* Background fills disappear. Keep selection inside the control and focus outside. */
+  :where([aria-selected="true"], [aria-pressed="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
 [hidden] {
   display: none !important;
 }

@@ -1,46 +1,52 @@
 +++
 title = "CLI Install Configurator"
-description = "Build copy-ready commands for native cstacked@0.0.3 (Node >=24.24.0 or Bun) or the independent GitHub skills route."
+description = "Build a command for the native CLI ({pkg_spec}) after npm publication or install skills directly from GitHub."
 template = "features/cli/section.html"
 
 [extra]
 heading = "CLI Install Configurator."
-lead_html = "Build copy-ready commands for native <code>cstacked@0.0.3</code> (Node &ge;24.24.0 or Bun) or the independent GitHub <code>skills</code> route."
+lead_html = "Use the native commands for <code>{pkg_spec}</code> after npm publication. They require Bun or Node &ge;24.24.0. You can also install from GitHub or"
+source_path = "/docs/installation/"
+source_cta = "build the CLI from source"
 ref_cta = "CLI reference"
 ref_path = "/docs/cli/"
 default_dir = "./my-agent/skills"
-dir_aria = "Custom destination skill directory"
-skill_filter_placeholder = "Filter 34 skill IDs…"
+dir_aria = "Skill directory"
+skill_filter_label = "Filter skills"
+skill_filter_placeholder = "Filter by skill ID or keyword…"
+skill_empty = "No skills match. Delete the search text to see all skills."
 skill_clear_label = "Clear selection"
 output_heading = "Generated command"
-output_bar_default = "Native CStacked CLI · install"
+output_bar_default = "Native CLI after npm publication · install"
 copy_cmd_label = "Copy command"
 cmd_sigil = "$ "
-recipes_label = "Inspect without writing files"
-recipe_status_default = "bunx cstacked@0.0.3 status --agent universal"
-recipe_list_default = "bunx cstacked@0.0.3 list"
+recipes_label = "Read-only commands for the native CLI"
+copy_status_label = "Copy status command"
+copy_list_label = "Copy list command"
+recipe_status_default = "bunx {pkg_spec} status --agent universal"
+recipe_list_default = "bunx {pkg_spec} list"
 
 [extra.groups.route]
 label = "Installation route"
-hint = "Two independent writers, identical skill trees"
+hint = "The two sources can contain different revisions."
 aria = "Installation route"
 options = [
-  { value = "native", icon = "terminal", html = "Native CLI (<code>cstacked@0.0.3</code>)" },
+  { value = "native", icon = "terminal", html = "Native CLI (<code>{pkg_spec}</code>)" },
   { value = "github", icon = "git-pr", html = "GitHub (<code>skills add Celestial-0/CStacked</code>)" },
 ]
 
 [extra.groups.runner]
 label = "Package runner"
-hint = "Bun or Node ≥24.24.0"
+hint = "Choose the runner on your system."
 aria = "Package runner"
 options = [
   { value = "bunx", html = "<code>bunx</code> (Bun)" },
-  { value = "npx", html = "<code>npx</code> (Node &ge;24.24.0)" },
+  { value = "npx", html = "<code>npx</code> (npm)" },
 ]
 
 [extra.groups.action]
 label = "Command"
-hint = "Consistent scope and filter flags across lifecycle actions"
+hint = "Use status before you restore or remove skills."
 aria = "CLI command"
 options = [
   { value = "install", icon = "box-install", label = "install" },
@@ -52,7 +58,7 @@ options = [
 
 [extra.groups.scope]
 label = "Installation scope"
-hint = "Project-local by default; adds zero package deps"
+hint = "The default is the current project."
 aria = "Installation scope"
 options = [
   { value = "project", icon = "folder", html = "Project (default)" },
@@ -62,13 +68,13 @@ options = [
 
 [extra.groups.agent]
 label_html = "Agent targets (<code>--agent</code>)"
-hint = "Toggle one or more hosts, or leave unselected to prompt"
+hint = "For restore or uninstall, select at least one target."
 aria = "Agent host targets"
 options = ["universal", "codex", "claude-code", "opencode", "cursor"]
 
 [extra.groups.subset]
 label = "Skill subset"
-hint = "All 34, by source category, or pick exact skill IDs"
+hint = "The CLI uses only the skills you select."
 aria = "Skill selection mode"
 options = [
   { value = "all", html = "All 34 skills" },
@@ -83,55 +89,75 @@ categories = [
 
 [extra.groups.flags]
 label = "Execution safeguards"
-hint = "Protected copies are never overwritten silently"
+hint = "Changing the command, scope or selection clears --force."
 yes_flag = "--yes"
-yes_desc = "Accept non-destructive defaults without bypassing overwrite protections."
+yes_desc = "Skip CStacked prompts. This flag alone does not authorize changes to protected copies."
 force_flag = "--force"
-force_desc = "Replace, restore, or remove protected copies after writing timestamped backups outside discoverable roots."
+force_desc = "Allow the command to replace or remove protected copies without a prompt."
+
+[extra.workflow]
+skill = "implement-spec"
+companion = "implement-ticket"
+add_label = "Add implement-ticket"
+
+[extra.lean]
+skill = "formal-verification"
+path = "/docs/lean-audit/"
+cta = "Lean 4 audit guide"
+requirements = "Source audits require local Lean v4.37.1 and Lake. You can recheck saved facts without Lean. That result applies only to the original run."
 
 [extra.callouts.github]
-title = "Independent GitHub writer"
-body_html = "<code>skills add Celestial-0/CStacked</code> writes the same 34-skill tree without sharing lockfiles or metadata with native <code>cstacked</code>. Subsequent <code>cstacked</code> runs guard external edits unless confirmed or forced."
+title = "Install from GitHub"
+body_html = "The <code>skills</code> CLI and the native CLI keep separate installation records. Check the GitHub revision if you need a specific version of a skill."
 
 [extra.callouts.force]
-title = "Protected placement override active (--force)"
-body_html = "Before replacing or removing <code>edited</code>, <code>unknown</code>, or downgraded skills, CStacked writes timestamped backups outside discoverable skill directories."
+title = "You selected --force"
+body_html = "The command can overwrite local changes or remove protected copies without asking. Check the scope and skill IDs before you run it."
 
 [extra.explain]
-pkg_version = "cstacked@0.0.3"
+pkg_version = "{pkg_spec}"
 github_cmd_suffix = "skills add Celestial-0/CStacked"
 github_bar = "Independent GitHub route · skills CLI"
-native_bar_prefix = "Native CStacked CLI · "
-k_writer = "Writer"
-v_writer = "Upstream skills CLI installing directly from GitHub (independent of native cstacked metadata)"
+native_bar_prefix = "Native CLI after npm publication · "
+incomplete_bar_prefix = "Incomplete selection · "
+v_cmd_incomplete = "Complete the selection to generate a command."
+k_writer = "Source"
+v_writer = "The skills CLI installs from GitHub."
 k_collection = "Collection"
-v_collection = "Exact same 34 self-contained CStacked skills (30 engineering, 1 communication, 3 root)"
-k_interop = "Interop"
-v_interop = "Native cstacked adopts unmodified GitHub trees and guards modified external copies"
+v_collection = "Select the skills and targets at the prompts."
+k_interop = "Native install"
+v_interop = "The native CLI can adopt an untracked copy if it matches the bundled skill byte for byte."
 k_adapters = "Adapters"
-v_adapters = "Reference-only in v0.0.3; no host configuration files or hooks are mutated"
+v_adapters = "In {version_tag}, the files in adapters/ are for reference only. Apply host fragments manually."
 k_runtime = "Runtime"
-v_runtime_bun = "Bun (ephemeral execution; adds nothing to package.json)"
-v_runtime_node = "Node >=24.24.0 (ephemeral execution; adds nothing to package.json)"
+v_runtime_bun = "Bun"
+v_runtime_node = "Node ≥24.24.0 with npm"
 k_behavior = "Behavior"
-v_behavior_list = "Lists all 34 bundled skills grouped by source category without writing files"
+v_behavior_list = "List all 34 bundled skills by source category without changing files."
+v_behavior_restore = "Restore missing or edited tracked copies from the bundle. The CLI cannot restore untracked copies."
+v_behavior_uninstall = "The CLI can remove unmodified tracked copies without a prompt. Removing edited or untracked copies requires approval or --force."
 k_scope = "Scope"
 v_scope_global = "Global user scope (--global)"
 v_scope_dir_prefix = "Custom directory: "
+v_scope_dir_invalid = "Enter a directory such as ./my-agent/skills. Use letters, numbers, spaces, dots, hyphens, underscores and path separators. Start a relative path with ./ if its name starts with a hyphen."
 v_scope_project = "Current project scope (default)"
 k_hosts = "Host targets"
-v_hosts_prompt = "Interactive prompt across universal, codex, claude-code, opencode, cursor"
+v_hosts_prompt = "Choose targets at the prompt. Press Enter for universal. For a non-interactive installation, select a target or use --yes."
+v_hosts_install_yes = "Without --agent or --dir, --yes selects universal."
+v_hosts_status_all = "The status command checks all agent targets in this scope and does not change files."
+v_hosts_maintenance_empty = "Without --agent, restore and uninstall can affect every agent target in this scope. Select at least one target."
 k_selection = "Selection"
 v_selection_all = "All 34 skills (30 engineering, 1 communication, 3 root)"
+v_selection_unfiltered = "All matching copies in this scope"
 v_selection_cat_prefix = "Source categories: "
-v_selection_cat_empty = "Select at least one source category"
-v_selection_skills_empty = "No --skill filter active (select IDs above, or command targets all 34 skills)"
+v_selection_cat_empty = "Select a source category or the “All 34 skills” option."
+v_selection_skills_empty = "Select a skill ID or the “All 34 skills” option."
 v_selection_skill_singular = " selected skill: "
 v_selection_skill_plural = " selected skills: "
 k_safeguards = "Safeguards"
-v_safeguards_force = "Protected copies backed up outside discoverable skill roots before overwrite/removal"
-v_safeguards_yes = "--yes accepts non-destructive defaults without bypassing overwrite protections"
-v_safeguards_default = "Protected (edited / unknown) placements require explicit confirmation or --force"
+v_safeguards_force = "Before the CLI replaces or removes a protected copy, it saves a timestamped backup outside the skill directories."
+v_safeguards_yes = "--yes skips prompts. It does not authorize changes to protected copies."
+v_safeguards_default = "To replace or remove protected copies, confirm at the prompt or use --force."
 k_guarantees = "Guarantees"
-v_guarantees = "Zero runtime dependencies · No telemetry · Reference-only adapters · No hooks installed"
+v_guarantees = "No runtime dependencies or telemetry. The CLI installs no hooks and leaves host configuration files unchanged."
 +++

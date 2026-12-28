@@ -1,10 +1,10 @@
-{% import "macros/terminal.html" as terminal %}
 {%- set wb = section.extra.workbench -%}
 {%- set init_skill = get_page(path="skills/frame-problem.md") -%}
 <section class="workbench-plate" id="workbench-plate" aria-label="{{ wb.section_aria }}">
   <div class="wb-topbar">
     <div class="wb-tabs" role="tablist" aria-label="{{ wb.tablist_aria }}">
       {%- for sc in wb.scenarios %}
+      {%- if sc.search_only | default(value=false) %}{% continue %}{% endif %}
       <button class="wb-tab" type="button" role="tab" id="tab-{{ sc.key }}" data-scenario="{{ sc.key }}" aria-selected="{% if loop.first %}true{% else %}false{% endif %}" aria-controls="wb-panel"{% if not loop.first %} tabindex="-1"{% endif %}>
         <svg class="icon" aria-hidden="true"><use href="#i-{{ sc.icon }}"/></svg>
         <span>{{ sc.label }}</span>
@@ -18,13 +18,14 @@
   </div>
 
   <form class="wb-router-bar" id="wb-router-form">
-    <label class="wb-router-label" for="wb-task-input">
+    <div class="wb-router-label">
       <a class="wb-router-badge" href="{{ get_url(path=wb.router_badge_path) }}" title="{{ wb.router_badge_title }}">
         <svg class="icon icon-12" aria-hidden="true"><use href="#i-route-12"/></svg>
         <span>{{ wb.router_badge_label }}</span>
         <span class="wb-router-tag">{{ wb.router_badge_tag }}</span>
       </a>
-    </label>
+      <label for="wb-task-input">{{ wb.router_input_label }}</label>
+    </div>
     <input class="wb-router-input" id="wb-task-input" type="text" autocomplete="off" spellcheck="false" placeholder="{{ wb.router_placeholder }}">
     <button class="wb-router-btn" type="submit">
       <span>{{ wb.router_submit }}</span>
@@ -39,29 +40,48 @@
           <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
           <div id="wb-guard-text"></div>
         </div>
-        <div class="wb-rail" id="wb-rail" aria-label="{{ wb.rail_aria }}"></div>
-        <div class="wb-steps" id="wb-steps"></div>
+        <div class="wb-toolbar" id="wb-toolbar" hidden>
+          <div class="wb-views" role="group" aria-label="{{ wb.view_aria }}">
+            <button type="button" aria-controls="wb-rail" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg>{{ wb.map_label }}</button>
+            <button type="button" aria-controls="wb-steps" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>{{ wb.steps_label }}</button>
+          </div>
+          <div class="wb-stepper-btns">
+            <button class="wb-step-nav" type="button" id="wb-play"><svg class="icon icon-12" aria-hidden="true"><use href="#wb-start"/></svg><span>{{ wb.ui.play_label }}</span></button>
+            <button class="wb-step-nav" type="button" id="wb-prev-step" aria-label="{{ wb.prev_label }}"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+            <button class="wb-step-nav" type="button" id="wb-next-step" aria-label="{{ wb.next_label }}"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          </div>
+        </div>
+        <svg width="0" height="0" aria-hidden="true" class="wb-definitions">
+          <defs>
+            <symbol id="wb-start" viewBox="0 0 12 12"><path d="M2 1h2v1h2v1h2v1h2v1h2v2h-2v1H8v1H6v1H4v1H2z"/></symbol>
+            <symbol id="wb-pause" viewBox="0 0 12 12"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></symbol>
+            <pattern id="wb-stipple" patternUnits="userSpaceOnUse" width="4" height="4"><path fill="var(--bg-ground)" d="M0 0h2v2H0zM2 2h2v2H2z"/></pattern>
+            <g id="wb-layer" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+              <path fill="currentColor" d="M-36 0 0 -18 36 0v9L0 27 -36 9Z"/>
+              <path fill="url(#wb-stipple)" d="M0 18 36 0v9L0 27Z"/>
+              <path fill="var(--face, var(--bg-ground))" d="M-36 0 0 -18 36 0 0 18Z"/>
+            </g>
+          </defs>
+        </svg>
+        <div class="wb-rail" id="wb-rail" role="group" aria-label="{{ wb.rail_aria }}"></div>
+        <div class="wb-steps" id="wb-steps" role="group" aria-label="{{ wb.rail_aria }}"></div>
+        <div class="wb-readout" id="wb-readout" role="status" aria-atomic="true" hidden>
+          <span class="wb-rail-caption"></span>
+          <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+          <span id="wb-artifact"></span>
+        </div>
       </div>
 
       <div class="wb-handoff-strip">
-        <div class="wb-trace-code" id="wb-trace-code" aria-live="polite"></div>
-        <div class="wb-stepper-row">
-          <span id="wb-route-note">{{ wb.default_note }}</span>
-          <div class="wb-stepper-btns">
-            <button class="wb-step-nav" type="button" id="wb-prev-step">
-              <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-left-12"/></svg>
-              <span>{{ wb.prev_label }}</span>
-            </button>
-            <button class="wb-step-nav" type="button" id="wb-next-step">
-              <span>{{ wb.next_label }}</span>
-              <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg>
-            </button>
-          </div>
-        </div>
+        <span id="wb-route-note">{{ wb.default_note }}</span>
+        <details class="wb-details">
+          <summary>{{ wb.trace_label }}<svg class="icon icon-12" aria-hidden="true"><use href="#i-chevron-12"/></svg></summary>
+          <div class="wb-trace-code" id="wb-trace-code"></div>
+        </details>
       </div>
     </div>
 
-    <aside class="wb-right" aria-live="polite" aria-atomic="true">
+    <aside class="wb-right" aria-labelledby="wb-ins-id">
       <div>
         <div class="wb-ins-head">
           <div class="wb-ins-title-wrap">
@@ -71,6 +91,10 @@
           <span class="badge badge-brass" id="wb-ins-limit-badge">{{ init_skill.extra.limit_badge }}</span>
         </div>
         <div class="kv-table">
+          <div class="kv-row" id="wb-ins-input-row" hidden>
+            <span class="kv-key"><svg class="icon icon-12" aria-hidden="true"><use href="#i-terminal-12"/></svg>{{ wb.key_input }}</span>
+            <code class="kv-val" id="wb-ins-input"></code>
+          </div>
           <div class="kv-row">
             <span class="kv-key"><svg class="icon icon-12" aria-hidden="true"><use href="#i-cube-12"/></svg>{{ wb.key_artifact }}</span>
             <span class="kv-val" id="wb-ins-output">{{ init_skill.extra.output }}</span>
@@ -87,14 +111,20 @@
       </div>
 
       <div>
-        {{ terminal::well(label=wb.prompt_bar, cmd=init_skill.extra.example, sigil=wb.prompt_sigil, copy_label=s.copy_label, copy_id="wb-copy-prompt", body_id="wb-ins-prompt") }}
+        {{ <terminal.well label={wb.prompt_bar} cmd={init_skill.extra.example} sigil={wb.prompt_sigil} copy_label={s.copy_label} copy_aria={wb.copy_prompt_aria} copy_id="wb-copy-prompt" body_id="wb-ins-prompt" /> }}
 
         <div class="wb-ins-links">
           <a class="text-action" id="wb-link-explorer" href="{{ init_skill.permalink }}">
             <span>{{ wb.inspect_link }}</span>
             <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg>
           </a>
-          <a class="text-action" id="wb-link-cli" href="{{ get_url(path='/cli/') }}">
+          {%- for guide in wb.guides %}
+          <a class="text-action" data-wb-guide="{{ guide.key }}" href="{{ get_url(path=guide.path, trailing_slash=true) }}{% if guide.anchor %}#{{ guide.anchor }}{% endif %}"{% if guide.key != "workflow" %} hidden{% endif %}>
+            <span>{{ guide.label }}</span>
+            <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-12"/></svg>
+          </a>
+          {%- endfor %}
+          <a class="text-action" id="wb-link-cli" href="{{ get_url(path='/cli/', trailing_slash=true) }}">
             <span>{{ wb.cli_link }}</span>
             <svg class="icon icon-12" aria-hidden="true"><use href="#i-terminal-12"/></svg>
           </a>

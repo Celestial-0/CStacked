@@ -15,5 +15,5 @@ example = "Use prototype to test whether this parser can stream the target input
 authority = "Prototype code stays isolated, disposable evidence outside production paths."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/prototype/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill prototype --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill prototype --agent universal"
 +++

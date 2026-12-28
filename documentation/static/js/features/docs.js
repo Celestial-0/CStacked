@@ -76,9 +76,12 @@ export function initDocs() {
     }
   }
 
-  // Collapse docs sidebar accordion by default on narrow viewports
+  // The summary is hidden on desktop, so a closed mobile index must reopen.
   const details = $('#docs-nav-details');
-  if (details && window.matchMedia('(max-width: 960px)').matches) {
-    details.open = false;
+  if (details) {
+    const narrow = window.matchMedia('(max-width: 960px)');
+    const syncIndex = () => { details.open = !narrow.matches; };
+    syncIndex();
+    narrow.addEventListener('change', syncIndex);
   }
 }

@@ -52,6 +52,8 @@
 .seg-btn {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 8px;
   min-height: 40px;
   padding: 8px 14px;
@@ -111,6 +113,33 @@
   font-size: 13px;
 }
 
+.cli-dir-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+#cli-dir-error {
+  color: var(--danger);
+}
+
+.cli-install-note {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cli-install-note a,
+#cli .page-lead a {
+  color: var(--accent);
+}
+
+.cli-install-note .wb-step-nav {
+  margin-top: 8px;
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+}
+
 .skill-picker-box {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -154,12 +183,15 @@
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
-  padding-right: 4px;
+  padding: 5px;
+  margin: -5px;
 }
 
 .skill-toggle-chip {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 6px;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
@@ -299,6 +331,7 @@
 
 .cli-explain-list .ev {
   color: var(--ink-primary);
+  overflow-wrap: anywhere;
 }
 
 .cli-quick-recipes {

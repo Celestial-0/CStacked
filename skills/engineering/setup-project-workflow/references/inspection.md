@@ -32,9 +32,15 @@ rule and supporting records are clear; report bounded search limits for gaps.
 
 - Look for the project's glossary, `GLOSSARY.md`, `GLOSSARY-MAP`, domain docs,
   terminology index, and linked context maps. Names and extensions can vary.
-- Follow a map into the contexts relevant to the requested work. Identify each
-  term's source, context boundary, and conflicting definitions. Preserve local
-  names; a multi-context project need not become a single glossary.
+- Follow the relevant links. Read each file to identify its purpose.
+  A `CONTEXT.md` file can contain service instructions without definitions of domain terms.
+- Identify each term's meaning, owner, source, and conflicting definitions. Use this
+  evidence to identify context boundaries. Keep local names.
+  The number of packages or repositories alone cannot tell you how many contexts the project has.
+- If you cannot access a necessary file or ownership record, use BLOCKED for the missing evidence.
+  Identify the source, the reason for the access limit, and the affected conclusion.
+  Keep accessible evidence OBSERVED.
+  Do not infer the missing facts.
 - If no dedicated glossary exists, record any documented vocabulary in the
   relevant domain docs. Report the actual search scope before proposing a file.
 - Treat documented deferred creation as an established convention. Record the
@@ -101,31 +107,35 @@ that scope without a second approval for the same edits.
 
 ## Conventions map
 
-Use chat for a small discovery report or the project's established durable
-location when the work needs it. Supply:
+Give a short discovery report in chat. For a saved report, use the project's established location.
 
-1. Target root, scope, revision or lack of version control, intended work, and
-   sources inspected.
-2. One entry for each of the five areas. Include evidence state, exact pointer,
-   local rule or vocabulary, scope, and uncertainty. Use these evidence states:
-    - OBSERVED: an accessible source supports the rule, including documented
-      deferred creation. Include its trigger without treating absent records as a gap.
-      Mark inferences separately.
-   - NOT FOUND: no source was found in the stated search scope.
-   - BLOCKED: a known or needed source could not be inspected; include the reason.
-   - CONFLICT: sources disagree; include both and any applicable precedence.
-3. Verification commands with definition sources and VERIFIED or UNRUN results.
-4. Necessary recommendations, each labeled proposed or established. Explain the
-   evidence gap and fit with existing conventions. State any decision needed.
-5. Discovery status (PASS, ISSUES, or BLOCKED), next-phase status if different,
-   next skill when needed, the map's actual pointer or chat artifact, blockers,
-   and one next action or the completed endpoint. Carry scope, authority limits,
-   and current evidence into any handoff.
-6. For requested setup edits, setup status and the saved-state results from the
-    authorized-edit branch above. A complete discovery map alone does not establish
-    that the requested edits are complete.
-    Finish a satisfied standalone request with the saved result. Resume a named
-    caller once only when a specific original task remains.
+1. Give the target root, scope, revision, intended work, and sources you examined.
+   If the project has no version control, record that limit.
+2. Add one entry for each of the five areas. Include the evidence state, exact
+   pointer, local rule or vocabulary, scope, and uncertainty. Identify inferences separately.
+
+   - If an accessible source supports the rule, use OBSERVED. For a documented
+     deferral, include the trigger for creation. Until the trigger applies,
+     missing deferred records alone do not indicate a gap.
+   - If you find no source within the stated search scope, use NOT FOUND.
+   - If you cannot examine a known or necessary source, use BLOCKED. Give the reason.
+   - If sources disagree, use CONFLICT. Give both sources and any applicable rule of precedence.
+
+3. Record each verification command, the source of its definition, and its VERIFIED or UNRUN result.
+4. Include only necessary recommendations. Identify each recommendation as proposed or established.
+   Identify the gap in the evidence. Show how the recommendation fits existing conventions.
+   Give any decision necessary for the work.
+5. Give the discovery status (PASS, ISSUES, or BLOCKED). If the next phase has a
+   different status, show that status separately. Give the map in chat or a
+   pointer to the saved map. Identify any blockers. Give one next action or the
+   completed endpoint.
+
+   For a pending task, identify the next skill. In each handoff, include the scope,
+   authority limits, and current evidence.
+6. For requested setup edits, give the setup status and results of the
+   saved-state checks separately from discovery.
+7. If the original task remains open and has a named caller, compare the map with that caller's requirements.
+   When the map is ready, return it to that caller exactly once.
 
 Example: a project uses a hosted tracker with states "Queued" and "Released",
 `docs/terms/index.md` for contexts, and `design/decisions/` for accepted proposals.

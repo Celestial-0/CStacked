@@ -90,6 +90,7 @@ const branches = [
   "verification-impact", "review-loop", "pr-lifecycle", "merge-authority", "high-risk-multi-turn",
   "project-setup", "intake-triage", "domain-framing", "architecture-design", "prototype-experiment",
   "focused-response", "technical-research", "spec-ticket-workflows", "implementation-graph", "formal-verification",
+  "evaluation-procedure",
   "verification-procedure", "review-lenses", "pr-lifecycle-creation", "prose-editing", "response-composition",
 ];
 const branchFlags = [

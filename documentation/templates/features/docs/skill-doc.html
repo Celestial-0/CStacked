@@ -1,5 +1,4 @@
 {% extends "features/docs/layout.html" %}
-{% import "macros/terminal.html" as terminal %}
 
 {% block docs_article %}
 {%- set dsec = get_section(path="docs/_index.md") -%}
@@ -15,6 +14,9 @@
 </nav>
 <h1 class="is-mono-title">{{ sk_e.id }}</h1>
 <p class="doc-lead">{{ sk_e.summary }}</p>
+{% set guide_skill = sk_e.id %}
+{% set show_all_guides = false %}
+{% include "features/skills/guides.html" %}
 
 <div class="doc-callout">
   <strong>{{ sd.authority_prefix }}{{ sk_e.category }}{{ sd.authority_mid }}{{ sk_e.source_group }}{{ sd.authority_suffix }}</strong> {{ sk_e.authority }}
@@ -27,11 +29,17 @@
 <p>{{ sk_e.output }}</p>
 
 <h2 id="invoke">{{ sd.h_invoke }}</h2>
-{{ terminal::well(label=sd.invoke_bar, cmd=sk_e.example, sigil=sd.invoke_sigil, copy_label=s.copy_label, copy_aria=de.copy_aria_prefix ~ sd.invoke_bar) }}
+{{ <terminal.well label={sd.invoke_bar} cmd={sk_e.example} sigil={sd.invoke_sigil} copy_label={s.copy_label} copy_aria={de.copy_aria_prefix ~ sd.invoke_bar} /> }}
 <p>{{ sd.invoke_note }}</p>
 
 <h2 id="install">{{ sd.h_install }}</h2>
-{{ terminal::well(label=sd.install_bar, cmd=sk_e.install_cmd, sigil=sd.install_sigil, copy_label=s.copy_label, copy_aria=de.copy_aria_prefix ~ sd.install_bar) }}
+{% set install_cmd = sk_e.install_cmd | replace(from="{pkg_spec}", to=collection.pkg_spec) %}
+{{ <terminal.well label={sd.install_bar} cmd={install_cmd} sigil={sd.install_sigil} copy_label={s.copy_label} copy_aria={de.copy_aria_prefix ~ sd.install_bar} /> }}
+{% if sk_e.workflow_install is defined %}
+  {% set workflow = sk_e.workflow_install %}
+  {% set workflow_install_sigil = sd.install_sigil %}
+  {% include "features/skills/workflow-install.html" %}
+{% endif %}
 
 <h2 id="contract">{{ sd.h_contract }}</h2>
 <p>{{ sd.contract_before }}<a href="{{ sk_e.source_url }}" target="_blank" rel="noopener noreferrer">{{ sk_e.id }}{{ sd.contract_after }}</a>.</p>
@@ -41,7 +49,7 @@
     <svg class="icon icon-12" aria-hidden="true"><use href="#i-arrow-left-12"/></svg>
     <span>{{ sd.footer_back }}</span>
   </a>
-  <a class="text-action" href="{{ get_url(path='/cli/') }}?skill={{ sk_e.id }}">
+  <a class="text-action" href="{{ get_url(path='/cli/', trailing_slash=true) }}?skill={{ sk_e.id }}">
     <span>{{ sk_sec.extra.inspector.send_to_cli }}</span>
     <svg class="icon icon-12" aria-hidden="true"><use href="#i-terminal-12"/></svg>
   </a>

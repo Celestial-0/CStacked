@@ -2,17 +2,38 @@
 
 ## Choose the assurance claim
 
-Use explicit modeling only where the harm and difficult cases justify its cost.
-State what ordinary tests miss, such as interleavings, retry/lease states, parser
-input classes, resource safety, or transitions with irreversible effects. Choose
-the least costly credible method; no tool or modeling language is mandatory.
+Identify what ordinary tests miss. Examples include interleavings, retry and
+lease states, parser input classes, resource safety and transitions with
+irreversible effects. If the potential harm and difficult cases do not justify
+the cost, skip explicit modeling.
 
-Identify whether the method checks an abstract model, bounded executions/inputs
-of real code, or a theorem under stated assumptions. Tests and manual case analysis
-remain tests and manual reasoning. Tool availability is established by an actual
-version/help invocation or project dependency and runnable command, not by naming
-a tool. Cite version-matched primary documentation or local tool/source evidence
-for semantics that affect the claim; record unavailable sources as a limit.
+Identify what the method checks.
+
+- An abstract model.
+- Real code with bounds on executions or inputs.
+- A theorem under stated assumptions.
+
+Give test results and manual case analysis separately. Neither method gives a machine-checked proof.
+
+For a Lean audit, follow the [toolchain checks](references/lean-proof-audit.md#toolchain-preflight-and-allowlist-policy).
+Never run `leanchecker --help`.
+For other methods, use the tool's version or help command to show that the tool is available.
+You can also use evidence that the project has the dependency and a command that runs it.
+
+If the claim depends on how the tool works, give evidence for the applicable version.
+Use primary documentation or local evidence from the tool or its source. Record unavailable sources as a limit.
+
+### Select a verification method
+
+Select the least costly credible method. No specific tool or modeling language
+is mandatory. Project constraints override the defaults in the table. Record
+why the method fits the property. Never install a tool silently.
+
+| Property or question | Default method | Fallback when no suitable tool exists |
+| --- | --- | --- |
+| Event ordering, interleavings, concurrency races, retries or leases | If a local checker is available, run a bounded transition model, such as a TLA+ model. | Run bounded tests of interleavings in real code. Examine the traces manually. Tell the user that these checks give weaker assurance than model checking. |
+| Property that must hold for all inputs (arithmetic, bounds, memory or parser invariant) | If a local code-level verifier is available, run the verifier directly on the code. | Test real code within bounds or with generated inputs. Tell the user that the tests give weaker assurance than a verifier or proof. |
+| Lean 4 theorem or saved audit | Follow the [Lean 4 proof audit](references/lean-proof-audit.md). For current source, use `--file`. For saved evidence, use `--facts`. | Without Lean, use `BLOCKED` for the source check. You can still reassess a saved audit offline. |
 
 ## Property and assumption ledger
 
@@ -36,14 +57,14 @@ incomplete exploration, unsupported feature, or solver-unknown result is
 inconclusive. A zero exit code alone does not establish the desired property;
 read completion status, explored scope, warnings, and property results.
 
-Report whether the exact property trigger is reachable under the original
-configuration, assumptions, and bounds. Choose one disposition: reachable,
-unreachable within stated bounds, or unverified. Give a witness for a reachable
-trigger. A valid witness establishes reachability even if exploration stops early.
-Give evidence for an unreachable trigger. If neither conclusion has sufficient evidence, report reachability as unverified.
-Reaching one action, such as
-cancellation, does not establish a later trigger, such as an attempted stale
-completion.
+Use the original configuration, assumptions, and bounds to classify the exact trigger.
+
+- If the trigger is reachable, give a witness. A valid witness establishes reachability even if exploration stops early.
+- If the trigger is unreachable within the bounds, give the evidence.
+- If neither conclusion has sufficient evidence, record reachability as unverified.
+
+For example, a trace can show that a worker received a cancellation request.
+To show that the worker tried to complete the canceled work, the trace must include the later attempt.
 
 Keep the original configuration separate from a changed configuration or
 deliberate variant. A violating variant shows that the variant can fail. It does
@@ -73,55 +94,101 @@ tested, mechanically established, or unverified, with evidence for that status.
 Mark drift when code, assumptions, or tool configuration changes. Update the sync
 revision only after checking correspondence and rerunning affected checks.
 
+### Retire an obsolete check
+
+Examine the current contract and the change record.
+
+If the promise still applies, record the change as drift. Update the mapping
+between the model and the code. Rerun the check. For example, a refactor that
+moves charge retries counts as drift if the contract still forbids duplicate
+charges.
+
+Retire a check only if the evidence shows that the property and the covered behavior no longer apply.
+Bounded unreachability alone never justifies retirement.
+A clean bounded run cannot prove that a property is obsolete.
+
+1. Make sure that the property is no longer part of the contract.
+2. Make sure that the code no longer implements the behavior that the check covers.
+3. Save a retirement record with the property, original promise, revision and
+   location of the gate to remove.
+4. In the retirement record, include evidence from the contract and the change
+   record.
+5. Within the authorized scope only, remove the obsolete check from active gates.
+
 ## Counterexamples and check sensitivity
 
-Keep the raw trace and explain the shortest relevant sequence using codebase terms:
-initial state, actions/interleaving/input, violated property, and consequence.
-Trace it back to actual code to classify a real violation, model error, or unresolved
-correspondence gap. Do not call an abstract counterexample a reproduced production
-bug. Correct an evidenced model mistake within scope and retain the original
-result and explanation; a product fix requires authorization for that scope.
+Keep the raw trace. Give the shortest relevant sequence in the project's terms.
+Include the initial state, actions, interleaving, input, violated property, and consequence.
+Compare the trace with the code. Identify the result as a real violation, a model error, or an unresolved mapping.
 
-Use existing real negative cases first. If authorized, use a disposable owned
-model/code variant to show that the property can fail. Identify whether the
-variant affects only the model or actual implementation. Preserve unrelated work,
-clean only owned artifacts, and rerun the original check afterward. Missing
-sensitivity evidence is a limit, not permission to create test substitutes or
-modify shared/production systems.
+If the evidence shows a model error, correct the model within scope.
+Keep the original result and explanation. Change the product only if you have permission to do so.
+
+First use a real, existing negative case. If authorized, use a temporary variant that you control.
+Record whether the variant changes the model or the implementation. Keep unrelated work intact.
+Remove only your own artifacts. Then rerun the original check.
+
+If sensitivity evidence is missing, identify the limit. Missing evidence gives no permission to add test substitutes.
+It also gives no permission to change shared or production systems.
+
+### Optional Mermaid chart for a TLA+ counterexample
+
+Make a chart only if a recorded TLA+ run shows a nontrivial violation.
+If a short ordinary run passes, do not make a chart.
+Do not install TLC, Java, or an external renderer.
+
+1. Put a compact plain-text Mermaid `flowchart TD` beside the complete, unchanged raw trace.
+2. Make sure that each state and edge in the chart agrees with the raw trace.
+3. Keep every distinct violating state and a shortest path from an initial state
+   to each violating state.
+4. If all concrete states in a merged node violate the property, use the label `breaks`.
+5. If only some concrete states in a merged node violate the property, use the label `mayBreak`.
+6. For a temporal counterexample, show the path and the loop as a lasso.
+7. For a cycle through multiple states, identify the back edge as a loop.
+8. For a self-loop without a state change, identify the step as stuttering.
+9. Count every hidden or merged step.
+10. Beside the chart, give the numbers or names of the hidden and merged steps.
+    An omission does not show that a state is clean.
+
+Identify every active restriction or caveat. Where applicable, include
+`CONSTRAINT`, `ACTION_CONSTRAINT`, `VIEW`, `SYMMETRY`, excluded initial states,
+early stop and deadlock handling.
+
+For example, if a merged node represents two invalid states and one valid
+state, use the label `mayBreak`. Keep both violating states and their paths
+in the raw trace.
 
 ## Replay a relevant counterexample at a real seam
 
-Use this conditional bridge only when the model claims to describe implementation
-behavior, the counterexample is relevant to the property, and an existing safe,
-runnable public seam can expose the sequence. A seam can be an existing test,
-command, API, or other public operation. It must use authorized read-only or
-disposable data. Do not use production access. Do not add a harness, dependency,
-provider, or product edit only to make the replay possible.
+Replay the sequence only if all these conditions hold.
 
-Before replay, preserve the raw trace, model version or identity, source revision,
-tool/version, assumptions, bounds, and correspondence status. Map the shortest
-relevant sequence one action at a time. For every action, record:
+- The model represents the behavior of the implementation.
+- The counterexample concerns the property under review.
+- An existing test, command, API, or other public operation can expose the sequence safely.
+- You have permission to run the sequence with read-only or disposable data.
 
-- the abstract pre-state, action, and expected post-state or property result;
-- the concrete public operation and its concrete pre-state;
-- the observed result and evidence; and
-- whether the action was replayed, impossible at the concrete boundary, or not
-  available to replay.
+Do not use production access. Do not add a harness, dependency, or provider solely for replay.
+Do not edit the product solely for replay.
 
-Run the mapped sequence only when its safety and authority are clear. A complete
-sequence that observes the invariant violation is an **actual replay —
-implementation defect**. A complete sequence that runs but does not observe the
-model result is **actual replay — no violation observed**; keep correspondence
-unresolved unless source evidence explains the difference. If a mapped action has
-an impossible concrete precondition or operation, report **impossible model step —
-model error** and retain the original trace. If the seam, runtime, controlled
-interleaving, or required access is unavailable, report **unavailable replay —
-unresolved correspondence**. A partial sequence is not a reproduced product bug.
+1. Keep the raw trace, model identity, source revision, tool version, assumptions, bounds, and correspondence status.
+2. Map each action in the shortest relevant sequence to a concrete public operation.
+3. For each action, record the initial model state and the expected final state or property result.
+4. Record the initial state and operation in the implementation.
+5. If the conditions for replay hold, run the mapped sequence.
+6. For each action, record whether it ran, was impossible, or was unavailable. Include the observed result and evidence.
 
-The disposition must state which of these cases occurred. Do not convert a missing
-replay into a pass, and do not call an abstract counterexample a reproduced product
-bug. Keep the bounded abstract result valid at its actual strength. Recheck
-correspondence after relevant code, assumption, bound, tool, or seam changes.
+Use the result that matches the evidence.
+
+- If the complete replay shows the violation, use **actual replay — implementation defect**.
+- If the complete replay shows no violation, use **actual replay — no violation observed**.
+  Unless the source explains the difference, record the correspondence as unresolved.
+- If the code makes a required precondition or operation impossible, use **impossible model step — model error**.
+  Keep the original trace.
+- If the seam, runtime, controlled interleaving, or access is unavailable, use **unavailable replay — unresolved correspondence**.
+
+An abstract trace or a partial replay alone cannot prove that the product has a defect.
+Without a replay, do not claim that replay passed. Keep the original bounds and limits on the model result.
+After a relevant change to code, assumptions, bounds, tools, or the seam, check correspondence again.
 
 ## Evidence and failure report
 

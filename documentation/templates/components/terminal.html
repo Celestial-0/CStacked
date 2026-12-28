@@ -1,0 +1,22 @@
+{% component terminal.well(label, cmd="", sigil="$ ", copy_label="Copy", copy_aria="", label_id="", copy_id="", body_id="") %}
+{# Markdown does not escape HTML automatically. Before you mark a value as safe, escape its HTML characters. #}
+{%- set escaped_cmd = cmd | escape_html | safe -%}
+<div class="terminal-well">
+  <div class="terminal-bar">
+    <span{% if label_id != "" %} id="{{ label_id | escape_html | safe }}"{% endif %}>{{ label | escape_html | safe }}</span>
+    <button class="terminal-copy" type="button"{% if copy_id != "" %} id="{{ copy_id | escape_html | safe }}"{% endif %} data-copy="{{ escaped_cmd }}"{% if copy_aria != "" %} aria-label="{{ copy_aria | escape_html | safe }}"{% endif %}>
+      <svg class="icon icon-12" aria-hidden="true"><use href="#i-copy-12"/></svg>
+      <span>{{ copy_label | escape_html | safe }}</span>
+    </button>
+  </div>
+  <div class="terminal-body"><span class="t-prompt">{{ sigil | escape_html | safe }}</span>{% if body_id != "" %}<span id="{{ body_id | escape_html | safe }}">{{ escaped_cmd }}</span>{% else %}{{ escaped_cmd }}{% endif %}</div>
+</div>
+{% endcomponent terminal.well %}
+
+{% component docs.terminal(label, cmd="", sigil="$ ", copy="Copy") %}
+{%- set col = load_data(path="data/collection.toml") -%}
+{%- set raw_text = cmd if cmd != "" else body | default(value="") | trim -%}
+{%- set resolved_label = label | replace(from="{pkg_spec}", to=col.pkg_spec) | replace(from="{version_tag}", to=col.version_tag) -%}
+{%- set resolved_cmd = raw_text | replace(from="{pkg_spec}", to=col.pkg_spec) | replace(from="{version_tag}", to=col.version_tag) -%}
+{{ <terminal.well label={resolved_label} cmd={resolved_cmd} sigil={sigil} copy_label={copy} copy_aria={copy ~ " " ~ resolved_label} /> }}
+{% endcomponent docs.terminal %}

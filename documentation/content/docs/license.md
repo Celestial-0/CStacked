@@ -1,13 +1,13 @@
 +++
 title = "Split license & attribution."
-description = "CStacked uses (MIT AND CC-BY-4.0) to separate written skill content from executable CLI tooling."
+description = "CStacked uses two licenses (MIT AND CC-BY-4.0). Check the license for each file you share or adapt."
 weight = 6
 
 [extra]
 slug = "license"
 palette_title = "License & attribution"
-palette_sub = "Split license: CC BY 4.0 written skills, MIT CLI & tooling"
-palette_search = "license attribution cc by mit notice"
+palette_sub = "CC BY 4.0 for written skills and MIT for the CLI and audit scripts"
+palette_search = "license attribution cc by mit notice lean audit scripts"
 source = "LICENSE.md"
 footer_label = "Explore catalog"
 footer_link_label = "Browse all 34 skills"
@@ -15,18 +15,22 @@ footer_link_path = "/skills/"
 footer_link_icon = "arrow-12"
 +++
 
-## Written skills & docs: CC BY 4.0 {#cc-by}
+## Written skills and docs (CC BY 4.0) {#cc-by}
 
-Written skills, references, README content, and reference-only adapter docs are licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) by Yash Kumar Singh (Celestial-0). You may use, adapt, and redistribute them (including commercially) with credit, a license link, and a note of changes. Every skill includes a local `NOTICE.md`.
+The [Creative Commons Attribution 4.0 license](https://creativecommons.org/licenses/by/4.0/) covers written skills, Markdown references, README content and adapter documentation. This includes `SKILL.md` and the written [Lean audit guide](@/docs/lean-audit.md).
 
-## CLI executable & tooling: MIT {#mit}
+You can use, adapt and share this material commercially. Keep the skill's `NOTICE.md`. Credit CStacked and Yash Kumar Singh (Celestial-0), link to the license and identify your changes. Do not imply endorsement.
 
-The published `cstacked` CLI executable (`dist/cstacked.mjs`), TypeScript source, scripts, tests, and repository workflows are licensed under the MIT License.
+## CLI and tooling (MIT) {#mit}
+
+The MIT License covers the `cstacked` executable (`dist/cstacked.mjs`), TypeScript source, scripts, tests and repository workflows. It also covers the TypeScript (`.ts`, `.d.ts`) and Lean (`.lean`) files in the `scripts/` directory of `formal-verification`. See the [skill notice](https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/formal-verification/NOTICE.md).
+
+Include the copyright and permission notices in all copies or substantial portions of the software.
 
 ## Suggested attribution {#attribution}
 
-{% terminal(label="Adapt when redistributing or modifying skill prose", sigil="", copy="Copy") %}
+{% <docs.terminal label="If you redistribute or modify skill text, adapt this attribution" sigil="" copy="Copy"> %}
 Adapted from CStacked (https://github.com/Celestial-0/CStacked) by Yash Kumar Singh (Celestial-0), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: describe your changes here.
-{% end %}
+{% </docs.terminal> %}
 
 Merely running a skill to produce unrelated software output does not make that output an adaptation. Read the complete arrangement in [LICENSE.md on GitHub](https://github.com/Celestial-0/CStacked/blob/main/LICENSE.md).

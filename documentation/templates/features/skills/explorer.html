@@ -1,4 +1,3 @@
-{% import "macros/terminal.html" as terminal %}
 {%- set sk_sec = get_section(path="skills/_index.md") -%}
 {%- set e = sk_sec.extra -%}
 {%- set ins = e.inspector -%}
@@ -41,7 +40,7 @@
     </div>
   </div>
 
-  <div class="explorer-plate" id="explorer-plate">
+  <div class="explorer-plate{% if page is defined %} is-inspecting{% endif %}" id="explorer-plate">
     <div class="skill-index" id="explorer-list-wrap">
       <div class="skill-index-head" aria-hidden="true">
         <span>{{ e.col_id }}</span>
@@ -82,6 +81,9 @@
           <span class="badge badge-neutral" id="ins-source-badge">{{ ins.source_prefix }}{{ init_sk.extra.source_group }}</span>
         </div>
         <p class="inspector-summary" id="ins-skill-summary">{{ init_sk.extra.summary }}</p>
+        {% set guide_skill = active_id %}
+        {% set show_all_guides = true %}
+        {% include "features/skills/guides.html" %}
       </div>
 
       <div class="authority-callout" id="ins-authority-box">
@@ -99,12 +101,22 @@
         <dd id="ins-output">{{ init_sk.extra.output }}</dd>
       </dl>
 
-      {{ terminal::well(label=ins.prompt_bar, cmd=init_sk.extra.example, sigil=ins.prompt_sigil, copy_label=s.copy_label, copy_id="ins-copy-prompt", body_id="ins-example") }}
+      {{ <terminal.well label={ins.prompt_bar} cmd={init_sk.extra.example} sigil={ins.prompt_sigil} copy_label={s.copy_label} copy_aria={docs_sec.extra.copy_aria_prefix ~ ins.prompt_bar} copy_id="ins-copy-prompt" body_id="ins-example" /> }}
 
-      {{ terminal::well(label=ins.install_bar, cmd=init_sk.extra.install_cmd, sigil=ins.install_sigil, copy_label=s.copy_label, copy_id="ins-copy-install", body_id="ins-install-cmd") }}
+      {% set install_cmd = init_sk.extra.install_cmd | replace(from="{pkg_spec}", to=collection.pkg_spec) %}
+      {{ <terminal.well label={ins.install_bar} cmd={install_cmd} sigil={ins.install_sigil} copy_label={s.copy_label} copy_aria={docs_sec.extra.copy_aria_prefix ~ ins.install_bar} copy_id="ins-copy-install" body_id="ins-install-cmd" /> }}
+      {% for sk in sk_sec.pages %}
+        {% if sk.extra.workflow_install is defined %}
+        <div data-workflow-install="{{ sk.extra.id }}"{% if sk.extra.id != active_id %} hidden{% endif %}>
+          {% set workflow = sk.extra.workflow_install %}
+          {% set workflow_install_sigil = ins.install_sigil %}
+          {% include "features/skills/workflow-install.html" %}
+        </div>
+        {% endif %}
+      {% endfor %}
 
       <div class="inspector-actions">
-        <a class="btn btn-secondary" id="ins-send-to-cli" href="{{ get_url(path='/cli/') }}?skill={{ init_sk.extra.id }}">
+        <a class="btn btn-secondary" id="ins-send-to-cli" href="{{ get_url(path='/cli/', trailing_slash=true) }}?skill={{ init_sk.extra.id }}">
           <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
           <span>{{ ins.send_to_cli }}</span>
         </a>

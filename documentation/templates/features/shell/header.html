@@ -10,7 +10,7 @@
     <nav class="main-nav" id="main-nav" aria-label="{{ s.nav_aria }}">
       {%- set cur = current_path | default(value="/") -%}
       {%- for item in s.nav %}
-      {%- set is_cur = (item.id == "overview" and cur == "/") or (item.id == "skills" and cur is starting_with("/skills")) or (item.id == "cli" and cur is starting_with("/cli")) or (item.id == "docs" and cur is starting_with("/docs")) -%}
+      {%- set is_cur = (item.id == "overview" and cur == "/") or (item.id == "skills" and cur is starting_with(pat="/skills")) or (item.id == "cli" and cur is starting_with(pat="/cli")) or (item.id == "docs" and cur is starting_with(pat="/docs")) -%}
       <a class="nav-link" href="{{ get_url(path=item.path) }}" data-nav="{{ item.id }}"{% if is_cur %} aria-current="page"{% endif %}>
         <span class="tab-icon" aria-hidden="true">
           <svg class="icon tab-icon-outline" aria-hidden="true"><use href="#i-{{ item.icon }}"/></svg>
@@ -30,8 +30,8 @@
         <span class="cmd-text">{{ s.search_placeholder_btn }}</span>
         <kbd class="kbd" id="palette-shortcut">{{ s.shortcut_win }}</kbd>
       </button>
-      <a class="version-link" href="{{ s.version_url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ s.version_aria }}">
-        <span>{{ s.version_label }}</span>
+      <a class="version-link" href="{{ s.version_url }}" target="_blank" rel="noopener noreferrer" aria-label="{{ s.version_aria | replace(from='{version}', to=config.extra.version) }}">
+        <span>{{ config.extra.version }}</span>
         <svg class="icon icon-12" aria-hidden="true"><use href="#i-external-12"/></svg>
       </a>
       <button class="mobile-menu-btn" type="button" id="mobile-menu-btn" aria-label="{{ s.mobile_menu_open_aria }}" aria-expanded="false" aria-controls="main-nav">

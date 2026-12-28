@@ -1,4 +1,5 @@
-import { $, $$, escapeHTML, iconSVG, readJSON, resetCopyState } from './dom.js';
+import { $, $$, escapeHTML, iconSVG, readJSON, syncCopyValue } from './dom.js';
+import { initRouteMap } from './route-map.js';
 import {
   buildInspectorViewModel,
   compileRouterRules,
@@ -19,63 +20,17 @@ export function initWorkbench(catalog) {
 
   let activeRouteData = null;
   let activeStepIndex = 0;
+  const routeMap = initRouteMap(ui, (index) => {
+    activeStepIndex = index;
+    renderWorkbenchInspector();
+  });
 
-  function renderWorkbenchRail(railVm) {
-    const rail = $('#wb-rail');
-    if (!rail || !railVm) return;
-    const nodes = [];
-
-    railVm.nodes.forEach((node) => {
-      if (node.idx > 0) {
-        nodes.push(`<span class="wb-rail-line ${node.lineClass}" aria-hidden="true"></span>`);
-      }
-      nodes.push(
-        `<button class="wb-rail-node ${node.stateClass}" type="button" data-rail-idx="${node.idx}" ` +
-        `data-stage="${escapeHTML(node.stageTip)}" ` +
-        `tabindex="${node.isActive ? 0 : -1}" ` +
-        `aria-label="${escapeHTML(ui.rail_aria_prefix)}${escapeHTML(node.ariaScope)}: ${escapeHTML(node.id)}" ` +
-        `aria-pressed="${node.isActive}">${iconSVG(node.iconName, 'icon')}</button>`
-      );
-    });
-
-    rail.innerHTML =
-      `<div class="wb-rail-track">${nodes.join('')}</div>` +
-      `<span class="wb-rail-caption${railVm.captionIsBrass ? ' is-brass' : ''}">${escapeHTML(railVm.captionText)}</span>`;
-
-    const railNodes = $$('.wb-rail-node', rail);
-    railNodes.forEach((btn, idx) => {
-      btn.addEventListener('click', () => {
-        const hadFocus = document.activeElement === btn;
-        const targetIdx = Number(btn.dataset.railIdx) || 0;
-        activeStepIndex = targetIdx;
-        renderWorkbenchInspector();
-        if (hadFocus) {
-          const nextBtn = $(`.wb-rail-node[data-rail-idx="${targetIdx}"]`, rail);
-          if (nextBtn) nextBtn.focus({ preventScroll: true });
-        }
-      });
-      btn.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
-        e.preventDefault();
-        let nextIdx = idx;
-        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % railNodes.length;
-        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + railNodes.length) % railNodes.length;
-        else if (e.key === 'Home') nextIdx = 0;
-        else if (e.key === 'End') nextIdx = railNodes.length - 1;
-        activeStepIndex = nextIdx;
-        renderWorkbenchInspector();
-        const nextBtn = $(`.wb-rail-node[data-rail-idx="${nextIdx}"]`, rail);
-        if (nextBtn) nextBtn.focus({ preventScroll: true });
-      });
-    });
-  }
-
-  function renderWorkbenchInspector() {
+  function renderWorkbenchInspector(newRoute = false) {
     const routeData = activeRouteData;
     const vm = buildInspectorViewModel(routeData, activeStepIndex, byId, ui);
     if (!vm) return;
 
-    renderWorkbenchRail(vm.rail);
+    routeMap.update(vm.rail, vm.step.artifact, newRoute);
 
     $$('.wb-step', $('#wb-steps')).forEach((el, idx) => {
       el.setAttribute('aria-pressed', String(idx === activeStepIndex));
@@ -92,6 +47,8 @@ export function initWorkbench(catalog) {
 
     const insId = $('#wb-ins-id');
     const badge = $('#wb-ins-limit-badge');
+    const insInput = $('#wb-ins-input');
+    const inputRow = $('#wb-ins-input-row');
     const insOutput = $('#wb-ins-output');
     const insLimit = $('#wb-ins-limit');
     const insNext = $('#wb-ins-next');
@@ -106,16 +63,16 @@ export function initWorkbench(catalog) {
       badge.textContent = vm.skill.limitBadge;
       badge.className = vm.badgeClass;
     }
+    if (insInput) insInput.textContent = vm.step.input || '';
+    if (inputRow) inputRow.hidden = !vm.step.input;
     if (insOutput) insOutput.textContent = vm.skill.output;
     if (insLimit) insLimit.textContent = vm.skill.authority;
     if (insNext) insNext.textContent = vm.handoffText;
 
     if (insPrompt) insPrompt.textContent = vm.skill.example;
-    if (wbCopy) {
-      resetCopyState(wbCopy);
-      wbCopy.dataset.copy = vm.skill.example;
-    }
+    syncCopyValue(wbCopy, vm.skill.example);
     if (linkExplorer) linkExplorer.href = vm.skill.url;
+    for (const link of $$('[data-wb-guide]')) link.hidden = link.dataset.wbGuide !== vm.guide;
     if (linkCli) {
       const baseCli = linkCli.getAttribute('href').split('?')[0];
       linkCli.href = `${baseCli}?skill=${encodeURIComponent(vm.skill.id)}`;
@@ -205,10 +162,7 @@ export function initWorkbench(catalog) {
             <div class="wb-step-id">${escapeHTML(step.id)}</div>
             <div class="wb-step-desc">${escapeHTML(step.short)}</div>
           `;
-          btn.addEventListener('click', () => {
-            activeStepIndex = idx;
-            renderWorkbenchInspector();
-          });
+          btn.addEventListener('click', () => routeMap.select(idx));
           return btn;
         })
       );
@@ -217,22 +171,30 @@ export function initWorkbench(catalog) {
       }
     }
 
-    renderWorkbenchInspector();
+    renderWorkbenchInspector(true);
+  }
+
+  function setActiveTab(key) {
+    $$('.wb-tab').forEach((tab, i) => {
+      const selected = tab.dataset.scenario === key;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected || (!key && i === 0) ? 0 : -1;
+    });
+    const panel = $('#wb-panel');
+    if (!panel) return;
+    if (key) {
+      panel.removeAttribute('aria-label');
+      panel.setAttribute('aria-labelledby', `tab-${key}`);
+    } else {
+      panel.removeAttribute('aria-labelledby');
+      panel.setAttribute('aria-label', ui.simulated_panel_aria);
+    }
   }
 
   function selectScenario(key, clearInput = true, animate = false) {
     const scenario = scenariosByKey.get(key) || data.scenarios[0];
     if (!scenario) return;
-    $$('.wb-tab').forEach((tab) => {
-      const sel = tab.dataset.scenario === scenario.key;
-      tab.setAttribute('aria-selected', String(sel));
-      tab.tabIndex = sel ? 0 : -1;
-    });
-    const panel = $('#wb-panel');
-    if (panel) {
-      panel.removeAttribute('aria-label');
-      panel.setAttribute('aria-labelledby', `tab-${scenario.key}`);
-    }
+    setActiveTab(scenario.search_only ? null : scenario.key);
     const input = $('#wb-task-input');
     if (clearInput && input) input.value = '';
     renderWorkbench(scenario, 0, animate);
@@ -251,28 +213,22 @@ export function initWorkbench(catalog) {
       return;
     }
 
-    $$('.wb-tab').forEach((t, i) => {
-      t.setAttribute('aria-selected', 'false');
-      t.tabIndex = i === 0 ? 0 : -1;
-    });
-    const panel = $('#wb-panel');
-    if (panel) {
-      panel.removeAttribute('aria-labelledby');
-      panel.setAttribute('aria-label', ui.simulated_panel_aria);
-    }
-
+    setActiveTab(null);
     renderWorkbench(result.route, 0, true);
   }
 
   $$('.wb-tab').forEach((tab, idx, all) => {
     tab.addEventListener('click', () => selectScenario(tab.dataset.scenario, true, true));
     tab.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        const next = all[(idx + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length];
-        next.focus();
-        selectScenario(next.dataset.scenario, true, true);
-      }
+      let next;
+      if (e.key === 'Home') next = all[0];
+      else if (e.key === 'End') next = all[all.length - 1];
+      else if (e.key === 'ArrowRight') next = all[(idx + 1) % all.length];
+      else if (e.key === 'ArrowLeft') next = all[(idx + all.length - 1) % all.length];
+      else return;
+      e.preventDefault();
+      next.focus();
+      selectScenario(next.dataset.scenario, true, true);
     });
   });
 
@@ -284,30 +240,13 @@ export function initWorkbench(catalog) {
     });
   }
 
-  const prevBtn = $('#wb-prev-step');
-  const nextBtn = $('#wb-next-step');
-  if (prevBtn) {
-    prevBtn.addEventListener('click', () => {
-      if (activeStepIndex > 0) {
-        activeStepIndex -= 1;
-        renderWorkbenchInspector();
-      }
-    });
-  }
-  if (nextBtn) {
-    nextBtn.addEventListener('click', () => {
-      if (activeRouteData && activeStepIndex < activeRouteData.steps.length - 1) {
-        activeStepIndex += 1;
-        renderWorkbenchInspector();
-      }
-    });
-  }
-
   function focusWorkbenchPlate() {
     const plate = $('#workbench-plate');
     if (plate) {
       if (!plate.hasAttribute('tabindex')) plate.setAttribute('tabindex', '-1');
-      plate.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'nearest' });
+      // If the inspector is taller than the screen, scroll to the task form.
+      const target = routerForm && plate.offsetHeight > window.innerHeight ? routerForm : plate;
+      target.scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
       plate.focus({ preventScroll: true });
     }
     const live = $('#live-status');

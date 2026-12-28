@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
+{% block title %}{% if page is defined %}{{ page.title | replace(from="{pkg_spec}", to=collection.pkg_spec) }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock title %}
 {% block description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock description %}
-{% block og_title %}{% if page is defined %}{{ page.title }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
+{% block og_title %}{% if page is defined %}{{ page.title | replace(from="{pkg_spec}", to=collection.pkg_spec) }}{% else %}{{ section.title }}{% endif %}{{ s.site_title_sep }}{{ s.site_name }}{% endblock og_title %}
 {% block og_description %}{% if page is defined %}{{ page.description }}{% else %}{{ section.description }}{% endif %}{% endblock og_description %}
 {% block active_nav %}docs{% endblock active_nav %}
 
@@ -21,13 +21,13 @@
     <div class="docs-layout">
       <aside class="docs-sidebar">
         <details open id="docs-nav-details">
-          <summary>{{ de.sidebar_summary }}</summary>
+          <summary>{{ de.sidebar_summary }}<svg class="icon icon-12" aria-hidden="true"><use href="#i-chevron-12"/></svg></summary>
           <nav class="docs-nav" aria-label="{{ de.nav_aria }}">
             {%- for grp in de.groups %}
             <div class="docs-group">
-              <h4 class="docs-group-title">{{ grp.title }}</h4>
+              <h2 class="docs-group-title">{{ grp.title }}</h2>
               {%- for link in grp.links %}
-              <a class="docs-nav-link" href="{{ get_url(path=link.path) }}"{% if link.slug == active_doc_slug %} aria-current="page"{% endif %}>{{ link.label }}</a>
+              <a class="docs-nav-link" href="{{ get_url(path=link.path) }}"{% if link.slug and link.slug == active_doc_slug %} aria-current="page"{% endif %}>{{ link.label }}</a>
               {%- endfor %}
             </div>
             {%- endfor %}
@@ -37,7 +37,7 @@
 
       <article class="docs-article" id="docs-article">
         {% block docs_article %}
-        <h1>{{ doc_page.title }}</h1>
+        <h1>{{ doc_page.title | replace(from="{pkg_spec}", to=collection.pkg_spec) }}</h1>
         <p class="doc-lead">{{ doc_page.description }}</p>
         {{ doc_page.content | safe }}
         <div class="doc-footer-nav">
@@ -54,7 +54,7 @@
       </article>
 
       <aside class="docs-toc" id="docs-toc" aria-label="{{ de.toc_aria }}">
-        <h4 class="docs-toc-head">{{ de.toc_heading }}</h4>
+        <h2 class="docs-toc-head">{{ de.toc_heading }}</h2>
         <div id="docs-toc-list">
           {% block docs_toc %}
           {%- for h in doc_page.toc %}
