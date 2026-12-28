@@ -32,14 +32,14 @@ Read [Celestial's taste](references/celestials-taste.md) and the
    proof of ownership or architecture.
 3. Record evidence for each affected owner, interface, dependency, constraint,
    failure mode, and stable test seam. Separate observed behavior from intended
-   behavior, inferred structure, and unresolved facts. Cite paths, symbols, and
-   revision; mark access gaps.
-4. Identify variation only when it is demonstrated by current implementations,
-   callers, supported configurations, or an explicit requirement. Estimate the
-   complexity a boundary would hide, the ownership it would clarify, and the
-   ongoing costs of another interface, adapter, indirection, or migration.
-5. Compare realistic alternatives: preserve the current boundary, make a local
-   change, or introduce a specific boundary/adapter when evidence supports it.
+   behavior, inferred structure, and unresolved facts. Give the paths, symbols,
+   and revision. Identify gaps in access.
+4. Identify variation only when current implementations, callers, supported configurations, or an explicit requirement show it.
+   For each proposed boundary, give an estimate of the complexity it can hide.
+   Identify which responsibilities the boundary assigns to each owner.
+   Include a maintenance cost estimate for each additional interface, adapter, level of indirection, or migration.
+5. Compare the current boundary with a local change.
+   If the evidence supports a new boundary or adapter, include that option.
    State behavior, ownership, dependencies, failure handling, testability, and
    maintenance consequences for each. For serious changed-interface alternatives,
    use the [caller-flow comparison](references/design.md#caller-flow-comparison).
@@ -47,19 +47,25 @@ Read [Celestial's taste](references/celestials-taste.md) and the
    abstraction when no meaningful complexity, ownership, or demonstrated variation
    justifies it.
 6. Return the design contract, sources, chosen and rejected options, open
-   decisions, risks, seam and planned evidence. Do not implement or present a
-   proposal as an accepted project decision. Use `prototype` only when an
-   observable experiment is needed to settle a named design question; use
-   `technical-research` for a missing external fact and `write-spec` when settled
-   intent needs a durable specification.
+   decisions, risks, verification seam, and planned evidence. Do not implement
+   the proposal. Do not claim that the project accepted the proposal.
+
+   - For a missing external fact, use `technical-research`.
+   - For a written specification of the agreed behavior, use `write-spec`.
+   - If an experiment is necessary for a design decision, include a brief in the design contract.
+     Record the question, revision, evidence gap, constraints, and observable success check.
+     Before you pass the brief to `prototype`, apply the
+     [destination check](references/celestials-taste.md#check-the-destination-skill).
 
 ## Completion and failure
 
-PASS requires identified owners and interfaces, traced dependencies, evidenced
-variation or its absence, relevant constraints and failure modes, a real test
-seam, at least two realistic alternatives where a choice exists, and a bounded
-recommendation with maintenance costs. Use ISSUES for a useful design with
-nonblocking unknowns. Use BLOCKED when missing code, inaccessible decisions, or an
-unresolved consequential requirement prevents a sound choice. Name affected
-conclusions, evidence limits, and one next action. A design result is not
-implementation or approval to change public behavior.
+For PASS, identify the owners and interfaces. Show their dependencies.
+Give evidence of variation or its absence. Include relevant constraints, failure modes, and a real test seam.
+
+If a choice exists, compare at least two realistic options.
+Recommend an option within scope. Give its maintenance costs.
+
+If missing code, inaccessible decisions, or an unresolved requirement prevents a sound choice, use BLOCKED.
+For a useful design with nonblocking unknowns, use ISSUES.
+Identify the affected conclusions, evidence limits, and one next action.
+A design alone neither implements the change nor authorizes changes to public behavior.

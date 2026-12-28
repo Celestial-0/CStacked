@@ -1,0 +1,9 @@
+{%- for guide in docs_sec.extra.skill_guides %}
+  {%- if show_all_guides or guide_skill in guide.skills %}
+  <nav class="skill-guides" aria-label="{{ docs_sec.extra.skill_doc.guides_aria }}" data-skill-guides="{{ guide.skills | join(sep=' ') }}"{% if guide_skill not in guide.skills %} hidden{% endif %}>
+    {%- for link in guide.links %}
+    <a href="{{ get_url(path=link.path, trailing_slash=true) }}#{{ link.anchor }}">{{ link.label }}</a>
+    {%- endfor %}
+  </nav>
+  {%- endif %}
+{%- endfor %}

@@ -32,6 +32,7 @@
 
 .search-box input {
   width: 100%;
+  min-width: 0;
   border: 0;
   background: transparent;
   font-size: 14.5px;
@@ -229,6 +230,7 @@
 }
 
 .skill-inspector {
+  overflow-wrap: anywhere;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -293,6 +295,25 @@
   font-size: 14.5px;
   line-height: 1.52;
   color: var(--ink-secondary);
+}
+
+.skill-guides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 10px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.skill-guides a {
+  padding: 4px 0;
+  text-decoration-color: var(--accent-border);
+}
+
+.skill-guides a:hover {
+  text-decoration-color: currentColor;
 }
 
 .inspector-dl {
@@ -368,6 +389,12 @@
   }
   .explorer-plate.is-inspecting .skill-inspector {
     display: flex;
+    overflow-y: visible;
+    scrollbar-gutter: auto;
+  }
+  .explorer-plate.is-inspecting {
+    height: auto;
+    grid-template-rows: auto;
   }
   .explorer-plate.is-inspecting .skill-index {
     display: none;
@@ -399,6 +426,14 @@
   }
   .skill-inspector {
     padding: 20px 18px;
+  }
+  .inspector-head-row {
+    align-items: flex-start;
+    flex-direction: column-reverse;
+    gap: 8px;
+  }
+  .inspector-title {
+    font-size: clamp(16px, 4.6vw, 22px);
   }
   .skill-index-head span:not(:first-child),
   .skill-row-purpose {

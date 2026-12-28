@@ -1,0 +1,4 @@
+{% component docs.version() -%}
+{%- set collection = load_data(path="data/collection.toml") -%}
+<code>{{ collection.version | escape_html | safe }}</code>
+{%- endcomponent docs.version %}

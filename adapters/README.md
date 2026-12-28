@@ -1,9 +1,8 @@
-# Optional adapters (reference-only for `0.0.3`)
+# Optional adapters
 
-For `cstacked@0.0.3`, the host adapter files under `adapters/` are shipped as
-**reference-only documentation**. Neither `cstacked install` nor `skills add`
-automatically applies these fragments or mutates host application configuration
-files.
+`cstacked@0.0.4` includes the files in `adapters/` as **reference-only documentation**.
+Neither `cstacked install` nor `skills add` applies these fragments or changes
+the host configuration files automatically.
 
 Keep host-specific policy files, tool declarations, hooks, and integration notes
 here when a runtime needs them. None are required by this foundation. Add an

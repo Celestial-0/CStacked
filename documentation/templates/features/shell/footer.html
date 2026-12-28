@@ -8,7 +8,7 @@
         </span>
         <span class="brand-wordmark">{{ s.site_name }}</span>
       </a>
-      <span class="colophon-edition">{{ s.footer_edition }}</span>
+      <span class="colophon-edition">{{ s.footer_edition | replace(from='{version}', to=config.extra.version) }}</span>
     </div>
 
     <p class="footer-credit">{{ s.footer_credit }}</p>

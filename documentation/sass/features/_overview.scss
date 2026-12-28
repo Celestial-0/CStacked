@@ -91,9 +91,17 @@
 }
 
 .hero-cli-cmd {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.hero-install-note {
+  margin-top: -10px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.hero-install-note a {
+  color: var(--accent);
 }
 
 .hero-cli-cmd .prompt-sigil {
@@ -390,7 +398,6 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  will-change: transform;
 }
 
 .plate-topbar {
@@ -511,6 +518,132 @@
   opacity: 1;
 }
 
+/* Each numbered annotation uses the original coordinates of the drawing. */
+.plate-points {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.plate-pin, .plate-note {
+  --pin-ink: var(--ink-primary);
+  --paper: var(--bg-surface);
+}
+.plate-points .is-teal, .plate-note.is-teal { --pin-ink: var(--accent); }
+.plate-points .is-brass, .plate-note.is-brass { --pin-ink: var(--brass); }
+.dark-photo-plate .plate-pin, .dark-photo-plate .plate-note {
+  --paper: var(--bg-band-dark);
+  --pin-ink: var(--accent-on-dark);
+}
+.dark-photo-plate .is-brass { --pin-ink: var(--brass-on-dark); }
+
+.plate-pin {
+  position: absolute;
+  left: var(--x);
+  top: calc(var(--y) - 22px);
+  width: 44px;
+  height: calc(var(--stem) + 22px);
+  min-height: 44px;
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  color: var(--pin-ink);
+  background: linear-gradient(currentColor, currentColor) center bottom / 2px calc(100% - 22px) no-repeat;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.plate-pin.is-up {
+  top: auto;
+  bottom: calc(100% - var(--y) - 22px);
+  background-position: center top;
+}
+
+.plate-pin::after,
+.plate-pin span {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.plate-pin::after {
+  content: "";
+  top: 100%;
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  border: 2px solid var(--paper);
+  box-shadow: 0 0 0 1px var(--pin-ink);
+}
+
+.plate-pin.is-up span { top: calc(100% - 22px); }
+.plate-pin.is-up::after { top: 0; }
+
+.plate-pin span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--pin-ink);
+  background: var(--paper);
+  box-shadow: 2px 2px 0 var(--pin-ink);
+  font: 600 13px/1 var(--font-mono);
+  transition: transform 120ms steps(3, end), box-shadow 120ms steps(3, end);
+}
+
+.plate-pin[aria-pressed="true"] span {
+  background: var(--pin-ink);
+  color: var(--paper);
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--pin-ink);
+}
+
+.plate-pin:hover span { transform: translate(-50%, calc(-50% - 3px)); }
+.plate-pin:active span { transform: translate(-50%, calc(-50% + 1px)); }
+.plate-pin:focus-visible { outline: 2px dashed var(--pin-ink); outline-offset: -2px; }
+
+/* Reserve space for the longest caption to keep the drawing in place. */
+.plate-notes {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.plate-note {
+  grid-area: 1 / 1;
+  font: 400 14px/1.45 var(--font-body);
+}
+.plate-note[aria-hidden="true"] { visibility: hidden; }
+.plate-note[aria-hidden="false"] strong span { animation: stage-enter 160ms steps(3, end); }
+.plate-note strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  color: var(--pin-ink);
+  font: 600 13px/1.5 var(--font-mono);
+}
+.plate-note strong span {
+  padding: 0 4px;
+  color: var(--paper);
+  background: var(--pin-ink);
+  font-size: 11px;
+}
+.plate-notes + a { align-self: flex-start; padding-block: 2px; }
+
+@media (max-width: 560px) {
+  .plate-pin span { width: 28px; height: 26px; font-size: 12px; }
+  .plate-hud { display: none; }
+  figure[data-hud-base] figcaption { flex-direction: column; align-items: stretch; gap: 6px; }
+  .plate-notes + a, .router-try-chip { min-height: 44px; }
+}
+
+@media print {
+  .plate-notes, .plate-points { display: none !important; }
+  .plate-caption { display: block !important; }
+}
+
 .photo-plate figcaption {
   padding: 12px 16px;
   border-top: 1px solid var(--border-strong);
@@ -578,9 +711,13 @@
   border-top: 0;
 }
 
+.ledger-row.is-highlighted,
 .ledger-row:hover {
   background: var(--bg-bay);
 }
+
+.ledger-row.is-teal-accent.is-highlighted { background: var(--accent-tint); }
+.ledger-row.is-brass-accent.is-highlighted { background: var(--brass-tint); }
 
 .ledger-row:hover .phase-glyph {
   background: var(--accent-tint);
@@ -715,7 +852,6 @@
   background: #141413;
   display: flex;
   flex-direction: column;
-  will-change: transform;
 }
 
 .dark-photo-plate-media {
@@ -790,11 +926,15 @@
   text-align: left;
   display: grid;
   grid-template-columns: 36px 140px minmax(0, 1fr) 20px;
+  text-decoration: none;
   gap: 18px;
   align-items: center;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
+.boundary-item.is-highlighted { box-shadow: inset 3px 0 var(--accent-on-dark); }
+.boundary-item.is-highlighted.is-brass-row { box-shadow: inset 3px 0 var(--brass-on-dark); }
+.boundary-item.is-highlighted,
 .boundary-item:hover {
   background: rgba(245, 243, 238, 0.055);
 }
@@ -909,17 +1049,17 @@
   border-top: 0;
 }
 
-.anatomy-row.is-ink-carbon:hover {
+.anatomy-row.is-ink-carbon:is(.is-highlighted, :hover) {
   background: var(--bg-bay);
   color: inherit;
 }
 
-.anatomy-row.is-ink-brass:hover {
+.anatomy-row.is-ink-brass:is(.is-highlighted, :hover) {
   background: var(--brass-tint);
   color: inherit;
 }
 
-.anatomy-row.is-ink-teal:hover {
+.anatomy-row.is-ink-teal:is(.is-highlighted, :hover) {
   background: var(--accent-tint);
   color: inherit;
 }
@@ -1169,11 +1309,6 @@
 @media (prefers-reduced-motion: reduce) {
   .plate-reticle {
     display: none !important;
-  }
-  [data-parallax="plate"],
-  [data-parallax-col] {
-    transform: none !important;
-    opacity: 1 !important;
   }
 }
 

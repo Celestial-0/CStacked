@@ -15,5 +15,5 @@ example = "Use review-session to examine this session's repeated corrections and
 authority = "Requires at least two evidenced episodes; shared guidance changes require explicit authorization."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/review-session/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill review-session --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill review-session --agent universal"
 +++

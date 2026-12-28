@@ -3,6 +3,11 @@
 {%- set skills_sec = get_section(path="skills/_index.md") -%}
 {%- set docs_sec = get_section(path="docs/_index.md") -%}
 {%- set s = shell.extra -%}
+{%- set collection = load_data(path="data/collection.toml") -%}
+{%- set n_skills = skills_sec.pages | length | json_encode() -%}
+{%- set n_workflows = overview_sec.extra.workbench.scenarios | length | json_encode() -%}
+{%- set n_guides = docs_sec.pages | length | json_encode() -%}
+{%- set palette_count = s.palette.count_default | replace(from="{skills}", to=n_skills) | replace(from="{workflows}", to=n_workflows) | replace(from="{guides}", to=n_guides) -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -50,18 +55,27 @@
     "copyFallbackLabel": {{ s.copy_fallback_label | json_encode() | safe }},
     "copyLiveOk": {{ s.copy_live_ok | json_encode() | safe }},
     "copyLiveErr": {{ s.copy_live_err | json_encode() | safe }},
-    "palette": {{ s.palette | json_encode() | safe }}
+    "palette": {
+      {%- for k, v in s.palette %}
+      {%- set value = palette_count if k == "count_default" else v %}
+      {%- set value = v | replace(from="{pkg_spec}", to=collection.pkg_spec) if k == "tool_sub" else value %}
+      {{ k | json_encode() | safe }}: {{ value | json_encode() | safe }}{% if not loop.last %},{% endif %}
+      {%- endfor %}
+    }
   },
   "urls": {
-    "home": {{ get_url(path="/") | json_encode() | safe }},
-    "cli": {{ get_url(path="/cli/") | json_encode() | safe }},
-    "docsSkillsBase": {{ get_url(path="/docs/skills/") | json_encode() | safe }}
+    "home": {{ get_url(path="/", trailing_slash=true) | json_encode() | safe }},
+    "skills": {{ get_url(path="/skills/", trailing_slash=true) | json_encode() | safe }},
+    "cli": {{ get_url(path="/cli/", trailing_slash=true) | json_encode() | safe }},
+    "docsSkillsBase": {{ get_url(path="/docs/skills/", trailing_slash=true) | json_encode() | safe }}
   },
   "workflows": [
     {%- for sc in overview_sec.extra.workbench.scenarios %}
     {
       "key": {{ sc.key | json_encode() | safe }},
+      "searchOnly": {{ sc.search_only | default(value=false) | json_encode() | safe }},
       "label": {{ sc.label | json_encode() | safe }},
+      "search": {{ sc.note | json_encode() | safe }},
       "steps": [{% for st in sc.steps %}{{ st.id | json_encode() | safe }}{% if not loop.last %},{% endif %}{% endfor %}]
     }{% if not loop.last %},{% endif %}
     {%- endfor %}
@@ -70,7 +84,7 @@
     {%- for d in docs_sec.pages %}
     {
       "title": {{ d.extra.palette_title | json_encode() | safe }},
-      "sub": {{ d.extra.palette_sub | json_encode() | safe }},
+      "sub": {{ d.extra.palette_sub | replace(from="{pkg_spec}", to=collection.pkg_spec) | json_encode() | safe }},
       "search": {{ d.extra.palette_search | json_encode() | safe }},
       "url": {{ d.permalink | json_encode() | safe }}
     }{% if not loop.last %},{% endif %}
@@ -84,6 +98,7 @@
       "sourceGroup": {{ sk.extra.source_group | json_encode() | safe }},
       "icon": {{ sk.extra.icon | json_encode() | safe }},
       "summary": {{ sk.extra.summary | json_encode() | safe }},
+      "keywords": {{ sk.extra.keywords | default(value="") | json_encode() | safe }},
       "when": {{ sk.extra.when | json_encode() | safe }},
       "output": {{ sk.extra.output | json_encode() | safe }},
       "authority": {{ sk.extra.authority | json_encode() | safe }},

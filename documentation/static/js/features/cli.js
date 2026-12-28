@@ -1,4 +1,4 @@
-import { $, $$, escapeHTML, readJSON, resetCopyState } from './dom.js';
+import { $, $$, escapeHTML, readJSON, syncCopyValue } from './dom.js';
 import {
   buildCliViewModel,
   createInitialCliState,
@@ -11,19 +11,25 @@ export function initCLI(catalog) {
   if (!data || !catalog || !$('#cli')) return;
 
   const skillIds = (catalog.skills || []).map((s) => s.id);
+  const keywordsById = new Map((catalog.skills || []).map((s) => [s.id, s.keywords]));
   const agentOrder = $$('[data-cli-agent]').map((btn) => btn.dataset.cliAgent);
   const categoryOrder = $$('[data-cli-cat]').map((btn) => btn.dataset.cliCat);
 
   let cliState = createInitialCliState(data.defaultDir);
 
-  let lastCmd = null;
-  let lastStatusCmd = null;
-  let lastListCmd = null;
+  // A different command or destination needs its own decision about --force.
+  function renderChangedSelection() {
+    cliState.force = false;
+    if (forceCb) forceCb.checked = false;
+    renderCLI();
+  }
 
   function renderCliSkillChips() {
     const grid = $('#cli-skill-chips');
     if (!grid) return;
-    const list = filterSkillIds(skillIds, cliState.skillFilter);
+    const list = filterSkillIds(skillIds, cliState.skillFilter, keywordsById);
+    const empty = $('#cli-skill-empty');
+    if (empty) empty.hidden = list.length > 0;
     grid.replaceChildren(
       ...list.map((id) => {
         const btn = document.createElement('button');
@@ -36,7 +42,7 @@ export function initCLI(catalog) {
           if (cliState.skills.has(id)) cliState.skills.delete(id);
           else cliState.skills.add(id);
           btn.setAttribute('aria-pressed', String(cliState.skills.has(id)));
-          renderCLI();
+          renderChangedSelection();
         });
         return btn;
       })
@@ -46,7 +52,8 @@ export function initCLI(catalog) {
   function renderCLI() {
     const vm = buildCliViewModel(cliState, {
       explain: data.explain,
-      defaultDir: data.defaultDir,
+      workflow: data.workflow,
+      lean: data.lean,
       agentOrder,
       categoryOrder,
     });
@@ -55,20 +62,33 @@ export function initCLI(catalog) {
     const nativeOptions = $('#cli-native-options');
     const githubNote = $('#cli-github-note');
     const scopeTargets = $('#cli-scope-and-targets');
-    const dirInput = $('#cli-dir-path');
+    const dirLabel = $('#cli-dir-label');
+    const dirError = $('#cli-dir-error');
     const targetsWrap = $('#cli-targets-group-wrap');
     const catPicker = $('#cli-category-picker');
     const skillPicker = $('#cli-skill-picker');
+    const workflowNote = $('#cli-workflow-note');
+    const leanRequirements = $('#cli-lean-requirements');
     const flagsWrap = $('#cli-flags-wrap');
     const forceWarning = $('#cli-force-warning');
 
     if (nativeOptions) nativeOptions.hidden = !visibility.showNativeOptions;
     if (githubNote) githubNote.hidden = !visibility.showGithubNote;
     if (scopeTargets) scopeTargets.hidden = !visibility.showScopeTargets;
-    if (dirInput) dirInput.hidden = !visibility.showDirInput;
+    if (dirLabel) dirLabel.hidden = !visibility.showDirInput;
+    if (dirInput) {
+      dirInput.hidden = !visibility.showDirInput;
+      dirInput.setAttribute('aria-invalid', String(visibility.showDirError));
+      if (visibility.showDirError) dirInput.setAttribute('aria-describedby', 'cli-dir-error');
+      else dirInput.removeAttribute('aria-describedby');
+    }
+    if (dirError) dirError.hidden = !visibility.showDirError;
     if (targetsWrap) targetsWrap.hidden = !visibility.showTargetsWrap;
     if (catPicker) catPicker.hidden = !visibility.showCategoryPicker;
     if (skillPicker) skillPicker.hidden = !visibility.showSkillPicker;
+    if (workflowNote) workflowNote.hidden = !visibility.showWorkflowNote;
+    if (addCompanion) addCompanion.hidden = !visibility.showAddCompanion || !skillIds.includes(data.workflow.companion);
+    if (leanRequirements) leanRequirements.hidden = !visibility.showLeanRequirements;
     if (flagsWrap) flagsWrap.hidden = !visibility.showFlagsWrap;
     if (forceWarning) forceWarning.hidden = !visibility.showForceWarning;
 
@@ -77,12 +97,12 @@ export function initCLI(catalog) {
 
     const cmdEl = $('#cli-generated-cmd');
     const copyBtn = $('#cli-copy-main');
-    if (cmdEl) cmdEl.textContent = vm.cmd;
-    if (copyBtn) {
-      copyBtn.dataset.copy = vm.cmd;
-      if (lastCmd !== null && lastCmd !== vm.cmd) resetCopyState(copyBtn);
+    const terminalWell = cmdEl ? cmdEl.closest('.terminal-well') : null;
+    if (cmdEl) cmdEl.textContent = vm.displayCmd;
+    if (terminalWell) {
+      terminalWell.dataset.incomplete = String(!vm.canCopy);
     }
-    lastCmd = vm.cmd;
+    syncCopyValue(copyBtn, vm.cmd);
 
     const explainEl = $('#cli-explain-list');
     if (explainEl) {
@@ -95,50 +115,50 @@ export function initCLI(catalog) {
     const rStatusCopy = $('#cli-copy-status');
     const rList = $('#cli-recipe-list');
     const rListCopy = $('#cli-copy-list');
-    if (rStatus) rStatus.textContent = vm.statusCmd;
-    if (rStatusCopy) {
-      rStatusCopy.dataset.copy = vm.statusCmd;
-      if (lastStatusCmd !== null && lastStatusCmd !== vm.statusCmd) resetCopyState(rStatusCopy);
+    if (rStatus) {
+      rStatus.textContent = vm.statusCmd;
+      const row = rStatus.closest('.recipe-row');
+      if (row) row.hidden = !vm.statusCmd;
     }
-    lastStatusCmd = vm.statusCmd;
+    syncCopyValue(rStatusCopy, vm.statusCmd);
 
     if (rList) rList.textContent = vm.listCmd;
-    if (rListCopy) {
-      rListCopy.dataset.copy = vm.listCmd;
-      if (lastListCmd !== null && lastListCmd !== vm.listCmd) resetCopyState(rListCopy);
-    }
-    lastListCmd = vm.listCmd;
+    syncCopyValue(rListCopy, vm.listCmd);
   }
 
   $$('[data-cli-route]').forEach((btn) =>
     btn.addEventListener('click', () => {
+      if (cliState.route === btn.dataset.cliRoute) return;
       cliState.route = btn.dataset.cliRoute;
       $$('[data-cli-route]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
   $$('[data-cli-runner]').forEach((btn) =>
     btn.addEventListener('click', () => {
+      if (cliState.runner === btn.dataset.cliRunner) return;
       cliState.runner = btn.dataset.cliRunner;
       $$('[data-cli-runner]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
   $$('[data-cli-action]').forEach((btn) =>
     btn.addEventListener('click', () => {
+      if (cliState.action === btn.dataset.cliAction) return;
       cliState.action = btn.dataset.cliAction;
       $$('[data-cli-action]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
   $$('[data-cli-scope]').forEach((btn) =>
     btn.addEventListener('click', () => {
+      if (cliState.scope === btn.dataset.cliScope) return;
       cliState.scope = btn.dataset.cliScope;
       $$('[data-cli-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
@@ -146,7 +166,7 @@ export function initCLI(catalog) {
   if (dirInput) {
     dirInput.addEventListener('input', (e) => {
       cliState.dir = e.target.value;
-      renderCLI();
+      renderChangedSelection();
     });
   }
 
@@ -157,16 +177,17 @@ export function initCLI(catalog) {
       if (cliState.agents.has(val)) cliState.agents.delete(val);
       else cliState.agents.add(val);
       btn.setAttribute('aria-pressed', String(cliState.agents.has(val)));
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
   $$('[data-cli-subset]').forEach((btn) =>
     btn.addEventListener('click', () => {
+      if (cliState.subset === btn.dataset.cliSubset) return;
       cliState.subset = btn.dataset.cliSubset;
       $$('[data-cli-subset]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
       if (cliState.subset === 'skills') renderCliSkillChips();
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
@@ -177,7 +198,7 @@ export function initCLI(catalog) {
       if (cliState.categories.has(val)) cliState.categories.delete(val);
       else cliState.categories.add(val);
       btn.setAttribute('aria-pressed', String(cliState.categories.has(val)));
-      renderCLI();
+      renderChangedSelection();
     })
   );
 
@@ -194,7 +215,21 @@ export function initCLI(catalog) {
     skillClear.addEventListener('click', () => {
       cliState.skills.clear();
       renderCliSkillChips();
-      renderCLI();
+      renderChangedSelection();
+    });
+  }
+
+  const addCompanion = $('#cli-add-companion');
+  if (addCompanion) {
+    addCompanion.addEventListener('click', () => {
+      const id = data.workflow.companion;
+      if (addCompanion.hidden || !skillIds.includes(id)) return;
+      cliState.skills.add(id);
+      cliState.skillFilter = '';
+      if (skillFilter) skillFilter.value = '';
+      renderCliSkillChips();
+      renderChangedSelection();
+      $(`[data-cli-skill="${id}"]`)?.focus();
     });
   }
 

@@ -15,5 +15,5 @@ example = "Use review-code to review this branch against main, checking the orig
 authority = "Review requests produce separate intent and standards reports; they do not authorize fixing findings."
 limit_badge = "No implementation writes"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/review-code/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill review-code --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill review-code --agent universal"
 +++

@@ -15,5 +15,5 @@ example = "Use verification-skill to create and exercise a repeatable check of t
 authority = "One-time commands need no procedure edits; unexecuted procedures remain drafts."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/verification-skill/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill verification-skill --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill verification-skill --agent universal"
 +++

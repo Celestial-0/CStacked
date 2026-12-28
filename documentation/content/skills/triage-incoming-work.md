@@ -15,5 +15,5 @@ example = "Use triage-incoming-work to assess this issue's evidence, scope, depe
 authority = "Intake alone produces a brief; authorizes no implementation or tracker writes."
 limit_badge = "No implementation writes"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/triage-incoming-work/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill triage-incoming-work --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill triage-incoming-work --agent universal"
 +++

@@ -26,25 +26,105 @@ export function hydrateSkillsFiltersFromSearch(search, validSources = [], validP
   return { query, purpose, source };
 }
 
+function skillSearchText(skill) {
+  return [skill.id, skill.category, skill.sourceGroup, skill.summary, skill.when,
+    skill.output, skill.authority, skill.example, skill.keywords].join(' ').toLowerCase();
+}
+
+function matchesTerms(text, terms) {
+  // A search for the prover should not return every mention of clean or cleanup.
+  return terms.every((term) => term === 'lean' ? /\blean(?:4)?\b/.test(text) : text.includes(term));
+}
+
 export function filterSkills(skills = [], filters = {}) {
   const { query = '', purpose = 'All', source = 'all' } = filters;
-  const q = String(query || '').trim().toLowerCase();
+  const terms = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
 
   return skills.filter((s) => {
     if (purpose !== 'All' && s.category !== purpose) return false;
     if (source !== 'all' && s.sourceGroup !== source) return false;
-    if (q) {
-      const hay = `${s.id} ${s.category} ${s.sourceGroup} ${s.summary} ${s.when} ${s.output} ${s.authority} ${s.example}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
+    return !terms.length || matchesTerms(skillSearchText(s), terms);
   });
 }
 
 export function resolveSelectedSkillId(filteredSkills = [], currentSelectedId = '') {
-  if (!filteredSkills.length) return currentSelectedId;
+  if (!filteredSkills.length) return '';
   if (filteredSkills.some((s) => s.id === currentSelectedId)) return currentSelectedId;
   return filteredSkills[0].id;
+}
+
+export function reconcileExplorerState(skills = [], state = {}) {
+  const filters = {
+    query: state.query ?? '',
+    purpose: state.purpose || 'All',
+    source: state.source || 'all',
+  };
+  const filtered = filterSkills(skills, filters);
+  const selectedId = resolveSelectedSkillId(filtered, state.selectedId || '');
+  const selectedSkill = selectedId ? (filtered.find((s) => s.id === selectedId) || null) : null;
+  const hasActiveFilters = Boolean(filters.query || filters.purpose !== 'All' || filters.source !== 'all');
+  return {
+    filters,
+    filtered,
+    selectedId,
+    selectedSkill,
+    hasActiveFilters,
+  };
+}
+
+export function buildExplorerUrl({
+  currentHref = '',
+  origin = '',
+  selectedSkill = null,
+  filters = {},
+  baseSkillsUrl = '',
+} = {}) {
+  if (!origin) return null;
+  let currentUrl;
+  try {
+    currentUrl = new URL(currentHref || '/', origin);
+  } catch {
+    return null;
+  }
+
+  let pathname = currentUrl.pathname;
+  if (selectedSkill && selectedSkill.url) {
+    try {
+      const targetUrl = new URL(selectedSkill.url, origin);
+      if (targetUrl.origin === origin) {
+        pathname = targetUrl.pathname;
+      }
+    } catch {
+      // If the URL for the selected skill is invalid, keep the current path.
+    }
+  } else if (baseSkillsUrl) {
+    try {
+      const baseUrl = new URL(baseSkillsUrl, origin);
+      if (baseUrl.origin === origin) {
+        pathname = baseUrl.pathname;
+      }
+    } catch {
+      // If the base URL is invalid, keep the current path.
+    }
+  }
+
+  const params = new URLSearchParams(currentUrl.search);
+  params.delete('source');
+  params.delete('purpose');
+  params.delete('q');
+
+  if (filters.source && filters.source !== 'all') {
+    params.set('source', filters.source);
+  }
+  if (filters.purpose && filters.purpose !== 'All') {
+    params.set('purpose', filters.purpose);
+  }
+  if (filters.query) {
+    params.set('q', filters.query);
+  }
+
+  const search = params.toString();
+  return `${pathname}${search ? `?${search}` : ''}${currentUrl.hash || ''}`;
 }
 
 export function buildPaletteIndex(catalog) {
@@ -65,11 +145,12 @@ export function buildPaletteIndex(catalog) {
   (catalog.workflows || []).forEach((wf) => {
     items.push({
       group: 'Workflow',
+      searchOnly: wf.searchOnly,
       icon: 'route',
       title: wf.label,
       sub: wf.steps.join(' -> '),
-      badge: `${wf.steps.length}${p.stage_suffix}`,
-      search: `${wf.label} ${wf.steps.join(' ')}`.toLowerCase(),
+      badge: wf.steps.length === 1 ? p.single_stage : `${wf.steps.length}${p.stage_suffix}`,
+      search: [wf.label, ...wf.steps, wf.search].join(' ').toLowerCase(),
       actionTarget: { type: 'workflow', key: wf.key, homeUrl: urls.home },
     });
   });
@@ -82,7 +163,7 @@ export function buildPaletteIndex(catalog) {
       sub: sk.summary,
       badge: sk.category,
       copy: sk.example,
-      search: `${sk.id} ${sk.category} ${sk.sourceGroup} ${sk.summary} ${sk.when} ${sk.output} ${sk.authority}`.toLowerCase(),
+      search: skillSearchText(sk),
       actionTarget: { type: 'navigate', url: sk.url },
     });
   });
@@ -94,7 +175,7 @@ export function buildPaletteIndex(catalog) {
       title: doc.title,
       sub: doc.sub,
       badge: p.docs_badge,
-      search: doc.search.toLowerCase(),
+      search: [doc.title, doc.sub, doc.search].join(' ').toLowerCase(),
       actionTarget: { type: 'navigate', url: doc.url },
     });
   });
@@ -105,9 +186,10 @@ export function buildPaletteIndex(catalog) {
 export function queryPaletteItems(allItems = [], rawQuery = '') {
   const q = String(rawQuery || '').trim().toLowerCase();
   if (!q) {
-    return allItems.slice(0, 14);
+    return allItems.filter((item) => !item.searchOnly).slice(0, 14);
   }
 
+  const terms = q.split(/\s+/);
   return allItems
     .map((item) => {
       let score = 0;
@@ -115,7 +197,7 @@ export function queryPaletteItems(allItems = [], rawQuery = '') {
       if (titleLow === q) score += 100;
       else if (titleLow.startsWith(q)) score += 60;
       else if (titleLow.includes(q)) score += 40;
-      else if (item.search.includes(q)) score += 15;
+      else if (matchesTerms(item.search, terms)) score += 15;
       return { item, score };
     })
     .filter((x) => x.score > 0)
@@ -136,4 +218,25 @@ export function groupPaletteItems(items = [], groupLabels = {}) {
     });
   });
   return grouped;
+}
+
+export function buildPaletteResults(allItems = [], rawQuery = '', groupLabels = {}) {
+  const ranked = queryPaletteItems(allItems, rawQuery);
+  const groups = groupPaletteItems(ranked, groupLabels);
+  const items = [];
+  const indexedGroups = groups.map((section) => ({
+    ...section,
+    items: section.items.map((item) => {
+      const index = items.length;
+      items.push(item);
+      return { item, index };
+    }),
+  }));
+
+  return {
+    groups: indexedGroups,
+    items,
+    total: items.length,
+    isFiltered: Boolean(String(rawQuery || '').trim()),
+  };
 }

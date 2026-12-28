@@ -1,8 +1,7 @@
 import { $, $$, escapeHTML, iconSVG, copyText } from './dom.js';
 import {
   buildPaletteIndex,
-  groupPaletteItems,
-  queryPaletteItems,
+  buildPaletteResults,
 } from '../core/catalog-query.js';
 
 export function initShell(catalog, { onSelectWorkflow = null } = {}) {
@@ -60,8 +59,10 @@ export function initShell(catalog, { onSelectWorkflow = null } = {}) {
   // Delegated copy buttons across all pages
   document.addEventListener('click', (e) => {
     const copyBtn = e.target.closest('[data-copy]');
-    if (!copyBtn) return;
-    copyText(copyBtn.dataset.copy || '', copyBtn, shellData);
+    if (!copyBtn || copyBtn.disabled || copyBtn.getAttribute('aria-disabled') === 'true') return;
+    const value = copyBtn.dataset.copy || '';
+    if (!value) return;
+    copyText(value, copyBtn, shellData);
   });
 
   return { isPaletteOpen };
@@ -107,8 +108,8 @@ function initPalette(catalog, { onSelectWorkflow = null } = {}) {
   const allItems = buildPaletteIndex(catalog);
 
   function renderResults(rawQuery) {
-    const q = rawQuery.trim().toLowerCase();
-    paletteItems = queryPaletteItems(allItems, rawQuery);
+    const results = buildPaletteResults(allItems, rawQuery, p.groups || {});
+    paletteItems = results.items;
 
     paletteIdx = 0;
     resultsEl.scrollTop = 0;
@@ -126,20 +127,17 @@ function initPalette(catalog, { onSelectWorkflow = null } = {}) {
     emptyEl.hidden = true;
     input.setAttribute('aria-expanded', 'true');
     const unit = paletteItems.length === 1 ? p.match_singular : p.match_plural;
-    countEl.textContent = q ? `${paletteItems.length} ${unit}` : p.count_default;
+    countEl.textContent = results.isFiltered ? `${paletteItems.length} ${unit}` : p.count_default;
 
-    const grouped = groupPaletteItems(paletteItems, p.groups || {});
     const frag = document.createDocumentFragment();
-    let idx = 0;
 
-    grouped.forEach((section) => {
+    results.groups.forEach((section) => {
       const head = document.createElement('div');
       head.className = 'palette-group-title';
       head.textContent = section.label;
       frag.append(head);
 
-      section.items.forEach((it) => {
-        const currentIdx = idx++;
+      section.items.forEach(({ item: it, index: currentIdx }) => {
         const row = document.createElement('div');
         row.className = 'palette-row';
         row.id = `palette-opt-${currentIdx}`;

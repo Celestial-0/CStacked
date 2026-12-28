@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { walkOrdinaryTree } from "../cli/core/inventory/index.ts";
 
@@ -22,9 +23,32 @@ export function assertTypeScriptOnlySources(repoRoot: string): void {
   }
 }
 
+export function assertSkillScriptsTypeScriptOnly(repoRoot: string): void {
+  const skillsRoot = join(repoRoot, "skills");
+  const walked = walkOrdinaryTree(skillsRoot, { skipNames: ignoredDirectoryNames });
+  if (!walked.ok) {
+    const first = walked.issues[0];
+    throw new Error(first ? `skills/${first.path}: ${first.message}` : `Invalid skills directory: ${skillsRoot}`);
+  }
+  for (const file of walked.files) {
+    const normalized = file.replaceAll("\\", "/");
+    if (!/(?:^|\/)scripts\//.test(normalized)) continue;
+    if (/\.[cm]?js$/i.test(normalized)) {
+      throw new Error(`Shipped skill scripts must not contain JavaScript source files: ${join(skillsRoot, file)}`);
+    }
+    if (/\.ts$/i.test(normalized) && !/\.d\.ts$/i.test(normalized)) {
+      const text = readFileSync(join(skillsRoot, file), "utf8");
+      if (/\bimport\s*\.\s*meta\s*\.\s*main\b/.test(text)) {
+        throw new Error(`Shipped skill scripts must not use import.meta.main: ${join(skillsRoot, file)}`);
+      }
+    }
+  }
+}
+
 if (import.meta.main) {
   try {
     assertTypeScriptOnlySources(root);
+    assertSkillScriptsTypeScriptOnly(root);
     const commands = [
       ["run", "typecheck"],
       ["test", "--timeout", "20000"],

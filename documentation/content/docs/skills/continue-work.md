@@ -1,6 +1,6 @@
 +++
 title = "continue-work"
-description = "Rebuild delegated work from current evidence while preserving attribution."
+description = "Resume work or prepare a checkpoint that preserves contributor credit."
 weight = 28
 template = "features/docs/skill-doc.html"
 

@@ -6,6 +6,19 @@
 - `cli/cli.ts` — importable CLI runner (`runCli`, `EXIT_SUCCESS`, `EXIT_FAILURE`, `EXIT_USAGE`, `CliOptions`).
 - `cli/index.ts` — narrow programmatic engine facade exporting the 12 supported runtime symbols and public types.
 
+## List supported agent targets
+
+Import the engine functions and types from `cli/index.ts`. The example collects
+the IDs of all supported agent targets. The documentation test uses the
+TypeScript compiler to compare the example with the current engine API and target types.
+
+```ts cstacked-check
+import { listAgentTargets, type AgentTargetId } from "./index.ts";
+
+const targetIds: AgentTargetId[] = listAgentTargets().map(({ id }) => id);
+void targetIds;
+```
+
 ## Layers
 
 ```text

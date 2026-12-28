@@ -17,5 +17,5 @@ limit_badge = "Explicit direct invocation only"
 gate_tier = "hard-gate"
 tone = "brass"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/merge-pr/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill merge-pr --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill merge-pr --agent universal"
 +++

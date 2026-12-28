@@ -15,5 +15,5 @@ example = "Use frame-problem to define the import migration's outcome, constrain
 authority = "Framing alone produces a brief or contract; does not authorize implementation."
 limit_badge = "No implementation writes"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/frame-problem/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill frame-problem --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill frame-problem --agent universal"
 +++

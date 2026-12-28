@@ -35,21 +35,37 @@ Read [Celestial's taste](references/celestials-taste.md) and the
    supports the precise claim. Do not use a search-result snippet as evidence.
 4. Separate SOURCE FACTS from INFERENCE, ASSUMPTIONS, UNCERTAINTY, and CONFLICTS.
    Compare conflicting primary sources by product version, scope, publication or
-   effective date, and authority. Preserve unresolved disagreement; do not pick a
-   convenient source silently.
-5. Return the findings, bounded recommendation and alternatives, decision impact,
-   search coverage and limits, and one next skill plus its input artifact. Save to
-   the project's existing research convention only when the request requires a
-   durable artifact. Research ends at evidence and recommendation; implementation
-   needs a separate decision and handoff.
+   effective date, and authority. Identify any unresolved disagreement.
+   If you select one source over another, give the reason.
+5. If a verified fact leaves a material product choice open, follow the
+   [owner decision steps](references/research.md#carry-evidence-across-an-owner-decision).
+   Hold only the work that depends on the choice. Continue independent work
+   within your authority.
+
+## Research report
+
+1. Give the findings and their effect on the decision.
+2. Identify the alternatives.
+3. If the evidence supports a recommendation, give the recommendation and its limits.
+   If it does not, give the reason.
+4. Give the scope and limits of the search.
+5. Identify one next skill and its input artifact.
+6. Save the report only if the request calls for a written record outside chat.
+   For that record, follow the project's research conventions.
+
+Research ends with the report. Implementation is a separate phase with its own decision and handoff.
 
 ## Completion and failure
 
-PASS requires an answer tied to the exact question, version/context evidence,
-direct citations for decision-relevant claims, distinct facts and inference,
-search coverage, limitations, and a bounded recommendation or reason none is
-supported. Use ISSUES when evidence is partial or sources conflict without
-blocking useful conclusions. Use BLOCKED when source access or missing context
-prevents a decision-relevant answer. Name the affected conclusion and one next
-action. Never claim exhaustive or current coverage beyond the recorded search;
-never implement as a side effect of research.
+For PASS, give a direct answer with evidence for the relevant version and context.
+Include a direct citation for each claim that affects the decision.
+Identify facts and inferences separately. Include the search coverage and limits.
+Give a recommendation within scope or explain why the evidence supports no recommendation.
+
+If partial evidence or conflicting sources still permit useful conclusions, use ISSUES.
+If limited source access or missing context prevents a decision-relevant answer,
+use BLOCKED.
+Identify the affected conclusion and one next action.
+
+Claim exhaustive or current coverage only if the search record supports that claim.
+Do not implement changes as part of research.

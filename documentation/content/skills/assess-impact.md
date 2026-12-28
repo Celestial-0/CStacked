@@ -15,5 +15,5 @@ example = "Use assess-impact to trace this schema proposal's callers, compatibil
 authority = "Impact assessment maps callers and risks; does not authorize fixes or migrations."
 limit_badge = "No implementation writes"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/assess-impact/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill assess-impact --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill assess-impact --agent universal"
 +++

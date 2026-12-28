@@ -15,5 +15,5 @@ example = "Use tdd to reject duplicate imports at the public API boundary with a
 authority = "Scoped to credible public seams; ask before adding mocks, fakes, stubs, or mock-only dependencies."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/tdd/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill tdd --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill tdd --agent universal"
 +++

@@ -15,5 +15,5 @@ example = "Use review-panel to independently review this high-impact migration's
 authority = "Use only for high risk, uncertainty, or explicit request; consensus is not proof."
 limit_badge = "Evidence-gated scope"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/review-panel/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill review-panel --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill review-panel --agent universal"
 +++

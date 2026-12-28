@@ -14,59 +14,61 @@ description: >-
   dependencies and evidence gaps make the next safe action unclear.
 - Inputs: the goal and current problem brief, target project, relevant artifacts,
   owners, constraints, decisions, and available tracker/planning conventions.
-- Output: a local-convention plan that separates open decisions from delivery
-  tasks, maps dependencies and evidence gaps, and identifies a ready frontier.
+- Output: a plan that follows local conventions and separates open decisions from
+  delivery tasks. The plan shows dependencies, evidence gaps, and which tasks are ready.
 
 Read [Celestial's taste](references/celestials-taste.md) and the
 [planning checklist](references/planning.md).
 
 ## Build the execution map
 
-1. Inspect the target, current revision and changes, steering, brief, accepted
-   decisions, existing plan/spec/tickets, tracker rules, owners, and relevant
-   verification definitions. Reuse current setup evidence; use
-   `setup-project-workflow` when unknown conventions block planning. Follow local
-   names, storage, and status rules. On resume, revalidate decisions that gate work
-   with the planning checklist. Hold only affected tasks.
-   Preserve unaffected decisions, completed evidence, and ready work.
-2. Test whether the task is clear, bounded, one-session, and independently
-   verifiable. If so, skip a durable plan and return a short behavioral contract
-   and verification check consistent with `frame-problem`. Do not create a plan
-   merely to fill a workflow sequence.
-3. For larger work, restate the goal and success evidence. List unresolved
-   decisions separately from delivery tasks. For each decision, state options,
-   evidence, consequence, owner, and what tasks it blocks. For each accepted decision
-   that gates work, record its acceptance source and applicable scope. Record any decision or
-   inspection that determines its applicability or options. For each task, state
-   outcome, owner if known, acceptance evidence, prerequisites, dependencies, and
-   verification. Do not count an unanswered decision as a task dependency resolved.
-4. Map task dependencies and evidence gaps. Record source, affected conclusion,
-   and work that can proceed safely in parallel or independently. Use the planning
-   checklist to select currently answerable material questions. Keep assumptions
-   explicit; do not invent owners, estimates, approvals, or tracker states.
-5. Identify the ready frontier: tasks whose prerequisites and blocking decisions
-   are resolved and whose evidence/authority boundary is clear. Give one
-   recommended next action and its input artifact. If no task is ready, name the
-   smallest decision or evidence item that unlocks work. Recompute question and
-   task frontiers after answers or new evidence. Retire inapplicable branches and
-   continue independent inspection.
-6. Save only in the project's established planning location when durable planning
-   is requested and authorized. Otherwise return a draft with its proposed
-   destination clearly labeled. This plan is not a specification or ticket graph:
-   once intent is settled, hand off to `write-spec` with the accepted brief,
-   decisions, and evidence to produce a reviewable specification; after that spec
-   is accepted, hand off to `create-tickets` with it to produce dependency-linked
-   tickets. If an accepted spec already exists and only decomposition is missing,
-   name `create-tickets` directly with that spec.
+1. Examine the target project, current revision, and changes.
+   - Read the project instructions, brief, and accepted decisions.
+   - Examine the existing plan, spec, and tickets.
+   - Identify the tracker rules, owners, and applicable verification procedures.
+   - Use current setup evidence.
+   - If unknown conventions block planning, use `setup-project-workflow`.
+   - Follow local rules for names, storage, and status.
+   - On resume, use the planning checklist to revalidate decisions that gate work.
+     Hold only the affected tasks. Keep unaffected decisions, existing evidence, and ready work.
+2. Examine all the conditions for the short form in [Choose planning depth](references/planning.md#choose-planning-depth).
+   If the short form applies, give only the `frame-problem` behavioral contract and verification check.
+   A workflow step alone does not justify a durable plan.
+3. For larger work, restate the goal and success evidence.
+   - Record unresolved decisions separately from delivery tasks.
+   - For each decision, give the options, evidence, consequences, owner, and blocked tasks.
+   - For each accepted decision that gates work, record the acceptance source and applicable scope.
+   - Record any decision or inspection that determines whether a decision applies or which options are available.
+   - For each task, give the outcome, owner if known, acceptance evidence, prerequisites, dependencies, and verification.
+   - Until a blocking decision has an answer, keep the dependency open.
+4. Map task dependencies and evidence gaps.
+   - Record each source, the affected conclusion, and work that can continue safely in parallel or independently.
+   - Use the planning checklist to identify which material questions have all their prerequisites.
+   - Identify all assumptions. Do not invent owners, estimates, approvals, or tracker states.
+5. Before you give the list of ready tasks, [examine the child tickets](references/planning.md#check-the-child-tickets) for each existing parent.
+   - Include every available task that meets the `READY` criteria.
+   - If coverage is incomplete, identify the conclusions that remain open.
+   - If no task or ticket is ready, [examine the remaining scope](references/planning.md#check-the-remaining-scope).
+   - If no question is ready, do the same check.
+   - Always examine the remaining scope before you close discovery.
+   - After each answer or change in evidence, identify the questions you can answer and the tasks you can start.
+   - Retire branches that no longer apply.
+   - Continue independent inspection.
+6. If the user requests only an assessment, stop after you give the result.
+7. For a plan, use the [plan artifact](references/planning.md#plan-artifact).
+   - If the user requests and authorizes storage, save the plan only in the project's established planning location.
+     Compare the saved plan with the intended contents.
+   - Otherwise, identify the plan as an unsaved draft. If known, include the proposed destination.
 
 ## Completion and failure
 
-Assess completion against the requested planning outcome. Report map completion separately from that outcome.
-Use BLOCKED when a required source, owner decision, storage, authority, or goal gap prevents that outcome.
-BLOCKED takes precedence even when the map is complete or independent tasks are ready.
-PASS requires a goal, success evidence, separate decisions and tasks, explicit dependencies, and evidence gaps.
-Give a ready frontier with one next action.
-Verify any required durable write. Use ISSUES for a useful plan with a safe path and nonblocking gaps.
-A map-only request can PASS when the map meets its acceptance checks.
-Keep its execution blockers explicit. State affected conclusions, independent ready work, and one next action.
-A plan does not settle decisions, authorize delivery, or claim downstream artifacts.
+Compare the result with the user's goal, even if the map is complete.
+
+- If a missing source, owner decision, storage, authority, or goal prevents the requested outcome, use BLOCKED.
+  A complete map or independent ready work does not change that status.
+- A map-only request can PASS when the map covers the goal, success evidence, decisions, tasks, dependencies, and evidence gaps.
+- If a useful plan offers a safe path and only nonblocking gaps remain, use ISSUES.
+
+Give one list of execution blockers and one list of ready work. Include both lists even if they are empty.
+Identify the conclusions that each gap affects.
+If work remains, recommend one next action with its input artifact.

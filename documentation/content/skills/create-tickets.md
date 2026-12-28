@@ -15,5 +15,5 @@ example = "Use create-tickets to break this accepted specification into useful d
 authority = "Ticket creation decomposes an accepted spec; does not implement work or revise the spec silently."
 limit_badge = "No implementation writes"
 source_url = "https://github.com/Celestial-0/CStacked/blob/main/skills/engineering/create-tickets/SKILL.md"
-install_cmd = "bunx cstacked@0.0.3 install --skill create-tickets --agent universal"
+install_cmd = "bunx {pkg_spec} install --skill create-tickets --agent universal"
 +++

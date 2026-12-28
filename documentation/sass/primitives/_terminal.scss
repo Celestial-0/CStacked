@@ -40,14 +40,23 @@
   transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
 
-.terminal-copy:hover {
+.terminal-copy:hover:not(:disabled) {
   background: rgba(245, 243, 238, 0.14);
+}
+
+.terminal-copy:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .terminal-copy[data-state="success"] {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
+}
+
+.terminal-well[data-incomplete="true"] .terminal-body {
+  color: var(--ink-on-dark-muted);
 }
 
 .terminal-body {

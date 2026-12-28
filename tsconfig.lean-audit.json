@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2025",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2025"],
+    "typeRoots": ["./node_modules/@types-node24"],
+    "types": ["node"],
+    "rootDir": "skills/engineering/formal-verification/scripts",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": [
+    "skills/engineering/formal-verification/scripts/**/*.ts",
+    "skills/engineering/formal-verification/scripts/**/*.d.ts"
+  ]
+}
